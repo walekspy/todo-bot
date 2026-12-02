@@ -69,6 +69,8 @@ def setup_callbacks_router(
             chat_id=chat_id,
             assignee_username=getattr(raw, "assignee_username", None),
             notify_chat_id=notify_chat_id,
+            anchor_meal=getattr(raw, "anchor_meal", None),
+            anchor_offset_min=getattr(raw, "anchor_offset_min", 15) or 15,
         )
         await task_repo.save(task)
         from bot.scheduler.jobs import task_reminder_job
@@ -163,6 +165,13 @@ def setup_callbacks_router(
                 # "now" again), advance until future
                 while next_dt <= now:
                     next_dt = cron.get_next(datetime)
+                # Anchored recurring task: snap time-of-day back to the default
+                # anchor so today's shifted meal doesn't move the whole series.
+                if task.anchor_meal:
+                    from bot.meals import snap_next_to_default_anchor
+                    next_dt = snap_next_to_default_anchor(task, next_dt, tz)
+                    if next_dt <= now:
+                        next_dt = next_dt + timedelta(days=1)
                 next_utc = next_dt.astimezone(timezone.utc)
                 await task_repo.reschedule(task_id, next_utc)
                 from bot.scheduler.jobs import task_reminder_job

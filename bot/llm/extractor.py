@@ -1,7 +1,7 @@
 import json
 import logging
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from typing import Optional, TYPE_CHECKING
 import dateparser
@@ -27,10 +27,17 @@ Return EXACTLY a JSON array — nothing before, nothing after:
     "title": "concise task in Russian, FIX STT errors: 'задание' not 'задать', 'задачу' not 'задать', 'в' noise words OK",
     "notes": "string or null",
     "priority": "low | medium | high (default medium)",
-    "time_expression": "time or date+time in plain Russian, e.g. 'через 2 минуты', 'завтра в 14:00', 'через 5 минут'",
-    "recurrence": "cron string or null"
+    "time_expression": "time or date+time in plain Russian, e.g. 'через 2 минуты', 'завтра в 14:00', 'через 5 минут' — null if the task is anchored to a meal",
+    "recurrence": "cron string or null",
+    "anchor_meal": "\"breakfast\" | \"lunch\" | \"dinner\" | null — set when the task is tied to a meal: 'после завтрака'→breakfast, 'после обеда'→lunch, 'после ужина'→dinner",
+    "anchor_offset_min": "integer minutes AFTER the meal (default 15); 'через 20 минут после ужина'→20; null if no anchor"
   }
 ]
+
+MEAL ANCHOR EXAMPLES:
+- "напоминай магний каждый день после ужина" → anchor_meal="dinner", anchor_offset_min=15, recurrence="0 19 * * *", time_expression=null
+- "витамин D через 20 минут после завтрака ежедневно" → anchor_meal="breakfast", anchor_offset_min=20, recurrence="0 8 * * *", time_expression=null
+- "напомни лекарство после обеда" → anchor_meal="lunch", anchor_offset_min=15, recurrence=null, time_expression=null
 
 CORRECTION EXAMPLES:
 - "задать" or "задать в" → "задачу"
@@ -256,6 +263,24 @@ async def extract_tasks(
             else:
                 remind_at = _default_remind_at(tz_name)
 
+            anchor_meal = item.get("anchor_meal")
+            if anchor_meal not in ("breakfast", "lunch", "dinner"):
+                anchor_meal = None
+            anchor_offset = item.get("anchor_offset_min") or 15
+            try:
+                anchor_offset = max(0, int(anchor_offset))
+            except (TypeError, ValueError):
+                anchor_offset = 15
+            if anchor_meal and not time_expr:
+                # Meal-anchored task without explicit time: fire at today's
+                # default anchor + offset; if that already passed — tomorrow.
+                from bot.meals import default_anchor_dt
+                tz = ZoneInfo(tz_name)
+                now = datetime.now(tz)
+                anchor_dt = default_anchor_dt(anchor_meal, now.date(), tz, anchor_offset)
+                if anchor_dt <= now:
+                    anchor_dt = default_anchor_dt(anchor_meal, now.date() + timedelta(days=1), tz, anchor_offset)
+                remind_at = anchor_dt.astimezone(timezone.utc)
             tasks.append(
                 RawTask(
                     title=item["title"],
@@ -266,6 +291,8 @@ async def extract_tasks(
                     recurrence=item.get("recurrence"),
                     source=source,
                     source_ref=source_ref,
+                    anchor_meal=anchor_meal,
+                    anchor_offset_min=anchor_offset,
                 )
             )
         except (KeyError, ValueError) as e:

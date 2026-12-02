@@ -1,0 +1,93 @@
+"""Meal anchor tests: default times, LLM-anchor parsing, rescheduling on meal log."""
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+from unittest.mock import AsyncMock
+
+import pytest
+import pytest_asyncio
+
+from bot.db.database import get_connection
+from bot.db.models import Task, MealEntry
+from bot.db.repository import TaskRepo, MealRepo
+from bot.meals import default_anchor_dt, snap_next_to_default_anchor, reschedule_anchored_tasks
+from bot.llm.extractor import extract_tasks
+
+
+TZ = ZoneInfo("Asia/Vladivostok")
+
+
+def test_default_anchor_dt():
+    day = datetime(2026, 12, 2).date()
+    dt = default_anchor_dt("dinner", day, TZ, offset_min=15)
+    assert (dt.hour, dt.minute) == (19, 15)
+    assert dt.tzinfo == TZ
+
+
+def test_snap_next_to_default_anchor():
+    task = Task(title="Магний", owner_id=1, chat_id=1,
+                remind_at=datetime.now(timezone.utc),
+                anchor_meal="dinner", anchor_offset_min=20)
+    # Series advanced from a shifted time (e.g. 22:40) — snap back to 19:20
+    next_local = datetime(2026, 12, 3, 22, 40, tzinfo=TZ)
+    snapped = snap_next_to_default_anchor(task, next_local, TZ)
+    assert (snapped.hour, snapped.minute) == (19, 20)
+    assert snapped.date() == next_local.date()
+
+
+@pytest.mark.asyncio
+async def test_extract_anchor_from_llm_json():
+    payload = ('[{"title": "Магний", "notes": null, "priority": "medium", '
+               '"time_expression": null, "recurrence": "0 19 * * *", '
+               '"anchor_meal": "dinner", "anchor_offset_min": 20}]')
+    client = AsyncMock()
+    client.complete = AsyncMock(return_value=payload)
+    tasks = await extract_tasks(client, "напоминай магний каждый день через 20 минут после ужина",
+                                tz_name="Asia/Vladivostok")
+    assert len(tasks) == 1
+    t = tasks[0]
+    assert t.anchor_meal == "dinner"
+    assert t.anchor_offset_min == 20
+    assert t.recurrence == "0 19 * * *"
+    local = t.remind_at.astimezone(TZ)
+    assert (local.hour, local.minute) == (19, 20)
+    # remind_at must be in the future
+    assert t.remind_at > datetime.now(timezone.utc)
+
+
+@pytest.mark.asyncio
+async def test_meal_log_shifts_pending_tasks(tmp_path):
+    async with get_connection(tmp_path / "test.db") as conn:
+        repo = TaskRepo(conn)
+        meals = MealRepo(conn)
+        now_utc = datetime.now(timezone.utc)
+        today_local = now_utc.astimezone(TZ).date()
+
+        anchored = Task(title="Магний", owner_id=1, chat_id=1,
+                        remind_at=default_anchor_dt("dinner", today_local, TZ, 15).astimezone(timezone.utc),
+                        anchor_meal="dinner", anchor_offset_min=15)
+        other_meal = Task(title="Витамин D", owner_id=1, chat_id=1,
+                          remind_at=default_anchor_dt("breakfast", today_local, TZ, 15).astimezone(timezone.utc),
+                          anchor_meal="breakfast")
+        tomorrow = Task(title="Завтрашний", owner_id=1, chat_id=1,
+                        remind_at=(now_utc + timedelta(days=1)),
+                        anchor_meal="dinner")
+        for t in (anchored, other_meal, tomorrow):
+            await repo.save(t)
+
+        eaten = now_utc - timedelta(minutes=10)  # ate 10 min ago
+        await meals.upsert(MealEntry(owner_id=1, meal="dinner",
+                                     entry_date=today_local.isoformat(),
+                                     eaten_at=eaten, source="manual"))
+
+        shifted = await reschedule_anchored_tasks(repo, None, None, None, 1, "dinner", eaten, TZ)
+        # Only today's dinner-anchored task shifts
+        assert len(shifted) == 1
+        task, new_local = shifted[0]
+        assert task.id == anchored.id
+        updated = await repo.get(anchored.id)
+        expected = eaten + timedelta(minutes=15)
+        assert abs((updated.remind_at - expected).total_seconds()) < 2
+
+        # Untouched: other meal + tomorrow's task
+        assert (await repo.get(other_meal.id)).remind_at == other_meal.remind_at
+        assert (await repo.get(tomorrow.id)).remind_at == tomorrow.remind_at

@@ -16,6 +16,8 @@ class RawTask:
     source: str = "manual"
     source_ref: Optional[str] = None
     assignee_username: Optional[str] = None
+    anchor_meal: Optional[str] = None  # "breakfast" | "lunch" | "dinner" | None
+    anchor_offset_min: int = 15
 
 
 class SourceAdapter(ABC):

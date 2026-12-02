@@ -43,6 +43,20 @@ class Task:
     google_task_id: Optional[str] = None
     google_tasklist_id: Optional[str] = None
     google_updated_at: Optional[datetime] = None
+    # Meal anchoring: remind relative to breakfast/lunch/dinner instead of fixed time
+    anchor_meal: Optional[str] = None  # "breakfast" | "lunch" | "dinner" | None
+    anchor_offset_min: int = 15
+
+
+@dataclass
+class MealEntry:
+    """One logged (or default) meal for a user on a given local date."""
+    owner_id: int
+    meal: str  # breakfast | lunch | dinner
+    entry_date: str  # local YYYY-MM-DD
+    eaten_at: datetime
+    source: str = "manual"  # "manual" (user tapped) | "default" (usual time)
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
 
 
 @dataclass

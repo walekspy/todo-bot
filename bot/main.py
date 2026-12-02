@@ -63,10 +63,16 @@ async def main() -> None:
             user_repo=user_repo,
         )
 
+        from bot.handlers.meals import setup_meals_router
+        meals_router = setup_meals_router(
+            task_repo, config, scheduler=scheduler, bot=bot, user_repo=user_repo,
+        )
+
         # Order matters: FSM and callbacks before catch-all text handler
         dp.include_router(commands_router)
         dp.include_router(callbacks_router)
         dp.include_router(snooze_fsm_router)
+        dp.include_router(meals_router)
         dp.include_router(messages_router)
 
         # Startup reconciliation: reschedule reminders for all existing pending tasks
@@ -148,6 +154,7 @@ async def main() -> None:
         await bot.set_my_commands([
             BotCommand(command="add", description="Добавить задачу вручную"),
             BotCommand(command="tz", description="Мой часовой пояс"),
+            BotCommand(command="meals", description="Якоря еды: завтрак/обед/ужин"),
             BotCommand(command="list", description="Список активных задач"),
             BotCommand(command="today", description="Задачи на сегодня"),
             BotCommand(command="done", description="Отметить задачу выполненной"),
