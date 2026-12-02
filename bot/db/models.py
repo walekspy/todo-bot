@@ -71,6 +71,7 @@ class User:
     telegram_id: int
     username: Optional[str] = None
     family_chat_id: Optional[int] = None
+    timezone: Optional[str] = None
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 

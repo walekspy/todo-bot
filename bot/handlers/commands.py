@@ -11,6 +11,11 @@ from bot.db.models import Task, Priority, WatchedSource, User
 from bot.db.repository import TaskRepo, WatchedSourceRepo, UserRepo, ChatSettingsRepo
 from bot.keyboards.confirmation import confirm_keyboard
 from bot.keyboards.task_list import done_list_keyboard
+from bot.tz_utils import (
+    get_user_tz_name,
+    resolve_tz_name,
+    format_offset,
+)
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from bot.llm.client import LLMClient
@@ -38,7 +43,59 @@ def setup_commands_router(
         await message.answer(
             "👋 Привет! Я бот-планировщик.\n\n"
             "Просто напиши что нужно сделать и когда — я всё запомню.\n\n"
-            "Команды: /list /today /watch /sources /family"
+            "Команды: /list /today /watch /sources /family\n\n"
+            "🕒 /tz — часовой пояс (важно, если ты не во Владивостоке)"
+        )
+
+    @router.message(Command("tz"))
+    async def cmd_tz(message: Message) -> None:
+        uid = message.from_user.id
+        args = message.text.split(maxsplit=1)
+        if len(args) < 2:
+            current = await get_user_tz_name(user_repo, uid, config.timezone)
+            now = datetime.now(ZoneInfo(current))
+            stored = await user_repo.get(uid) if user_repo else None
+            is_custom = bool(stored and stored.timezone)
+            if is_custom:
+                await message.answer(
+                    f"🕒 Часовой пояс: <b>{current}</b> ({format_offset(now)}). "
+                    f"Сейчас у тебя {now.strftime('%d.%m %H:%M')}.\n\n"
+                    "Изменить: <code>/tz Нячанг</code>, <code>/tz Asia/Ho_Chi_Minh</code>\n"
+                    "Или просто отправь мне 📍 локацию — определю автоматически.",
+                    parse_mode="HTML",
+                )
+            else:
+                await message.answer(
+                    f"🕒 Часовой пояс: <b>{current}</b> ({format_offset(now)}) — общий по умолчанию. "
+                    f"Сейчас там {now.strftime('%d.%m %H:%M')}.\n\n"
+                    "Ты не во Владивостоке? Установи свой:\n"
+                    "• <code>/tz Нячанг</code> или <code>/tz Asia/Ho_Chi_Minh</code>\n"
+                    "• или просто отправь мне 📍 локацию (скрепка → Локация) — определю по координатам.",
+                    parse_mode="HTML",
+                )
+            return
+        tz_name = resolve_tz_name(args[1])
+        if not tz_name:
+            await message.answer(
+                "❌ Не понял часовой пояс.\nПримеры: <code>/tz Нячанг</code>, "
+                "<code>/tz Москва</code>, <code>/tz Asia/Ho_Chi_Minh</code>",
+                parse_mode="HTML",
+            )
+            return
+        if user_repo is None:
+            await message.answer("Настройки пользователей недоступны.")
+            return
+        # Ensure the user row exists, then set timezone
+        existing = await user_repo.get(uid)
+        if existing is None:
+            await user_repo.upsert(User(telegram_id=uid, username=message.from_user.username))
+        await user_repo.set_timezone(uid, tz_name)
+        now = datetime.now(ZoneInfo(tz_name))
+        await message.answer(
+            f"✅ Часовой пояс: <b>{tz_name}</b> ({format_offset(now)}). "
+            f"Сейчас у тебя {now.strftime('%d.%m %H:%M')}.\n\n"
+            "Дальше диктуй как обычно — время буду понимать по твоему часовому поясу.",
+            parse_mode="HTML",
         )
 
     @router.message(Command("add"))
@@ -59,7 +116,7 @@ def setup_commands_router(
         if not tasks:
             await message.answer("Нет активных задач.")
             return
-        tz = ZoneInfo(config.timezone)
+        tz = ZoneInfo(await get_user_tz_name(user_repo, message.from_user.id, config.timezone))
         for t in tasks:
             due = t.remind_at.astimezone(tz).strftime("%d.%m %H:%M") if t.remind_at else "—"
             emoji = {"high": "🔴", "medium": "🟡", "low": "🔵"}.get(t.priority.value, "⚪")
@@ -82,7 +139,7 @@ def setup_commands_router(
     @router.message(Command("today"))
     async def cmd_today(message: Message) -> None:
         from datetime import timedelta
-        tz = ZoneInfo(config.timezone)
+        tz = ZoneInfo(await get_user_tz_name(user_repo, message.from_user.id, config.timezone))
         now_local = datetime.now(tz)
         start_local = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
         end_local = start_local + timedelta(days=1)

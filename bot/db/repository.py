@@ -313,8 +313,16 @@ class UserRepo:
                 telegram_id=row["telegram_id"],
                 username=row["username"],
                 family_chat_id=row["family_chat_id"],
+                timezone=row["timezone"] if "timezone" in row.keys() else None,
                 created_at=_parse_dt(row["created_at"]),
             )
+
+    async def set_timezone(self, telegram_id: int, timezone: str) -> None:
+        await self.conn.execute(
+            "UPDATE users SET timezone = ? WHERE telegram_id = ?",
+            (timezone, telegram_id),
+        )
+        await self.conn.commit()
 
 
 class WatchedSheetRepo:

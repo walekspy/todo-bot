@@ -98,6 +98,13 @@ async def create_tables(conn: aiosqlite.Connection) -> None:
             await conn.execute(f"ALTER TABLE tasks ADD COLUMN {col} {definition}")
         except Exception:
             pass  # Column already exists
+    for col, definition in [
+        ("timezone", "TEXT"),
+    ]:
+        try:
+            await conn.execute(f"ALTER TABLE users ADD COLUMN {col} {definition}")
+        except Exception:
+            pass  # Column already exists
     await conn.commit()
 
 

@@ -1,5 +1,7 @@
+import logging
 import re
 import uuid
+from datetime import datetime
 from typing import Optional
 from zoneinfo import ZoneInfo
 from aiogram import Router, F
@@ -9,20 +11,25 @@ from bot.adapters.md_file import MdFileAdapter
 from bot.keyboards.confirmation import confirm_keyboard
 from bot.keyboards.task_list import done_list_keyboard
 from bot.db.repository import TaskRepo, ChatMemberRepo
-from bot.db.models import ChatMember
+from bot.db.models import ChatMember, User
 from bot.config import Config
+from bot.tz_utils import get_user_tz_name, tz_from_coords, format_offset
 
 # Pending RawTask objects awaiting user confirmation: {tmp_id: RawTask}
 _pending: dict = {}
 
 # Lazy-loaded Whisper model singleton to avoid reloading on every voice message
 _whisper_model = None
+logger = logging.getLogger(__name__)
 
 def _get_whisper_model():
     global _whisper_model
     if _whisper_model is None:
         from faster_whisper import WhisperModel
-        _whisper_model = WhisperModel("base", device="cpu", compute_type="int8")
+        import os
+        model_name = os.getenv("STT_MODEL", "base")
+        logger.info("Loading STT model '%s' (int8, cpu)", model_name)
+        _whisper_model = WhisperModel(model_name, device="cpu", compute_type="int8")
     return _whisper_model
 
 # Cached bot username for group mention check
@@ -58,8 +65,36 @@ def setup_messages_router(
     config: Config,
     task_repo: TaskRepo = None,
     member_repo: ChatMemberRepo = None,
+    user_repo=None,
 ) -> tuple[Router, dict]:
     router = Router()
+
+    @router.message(F.location)
+    async def handle_location(message: Message) -> None:
+        """One-tap timezone setup: user shares a location → set their tz."""
+        if user_repo is None or not message.location:
+            return
+        loc = message.location
+        tz_name = tz_from_coords(loc.latitude, loc.longitude)
+        if not tz_name:
+            await message.answer(
+                "📍 Не смог определить часовой пояс по координатам. "
+                "Установи вручную: /tz Нячанг или /tz Asia/Ho_Chi_Minh"
+            )
+            return
+        uid = message.from_user.id
+        existing = await user_repo.get(uid)
+        if existing is None:
+            await user_repo.upsert(User(telegram_id=uid, username=message.from_user.username))
+        await user_repo.set_timezone(uid, tz_name)
+        from zoneinfo import ZoneInfo as _ZI
+        now = datetime.now(_ZI(tz_name))
+        await message.answer(
+            f"📍 Определил по координатам: <b>{tz_name}</b> ({format_offset(now)}). "
+            f"Сейчас у тебя {now.strftime('%d.%m %H:%M')}.\n\n"
+            "Дальше время в задачах буду понимать по твоему часовому поясу.",
+            parse_mode="HTML",
+        )
 
     @router.message(F.document)
     async def handle_document(message: Message) -> None:
@@ -73,7 +108,8 @@ def setup_messages_router(
         content_bytes = await message.bot.download_file(file.file_path)
         content = content_bytes.read().decode("utf-8")
 
-        adapter = MdFileAdapter(llm_client, tz_name=config.timezone)
+        user_tz = await get_user_tz_name(user_repo, message.from_user.id, config.timezone)
+        adapter = MdFileAdapter(llm_client, tz_name=user_tz)
         tasks = await adapter.extract(content, filename=doc.file_name)
 
         if not tasks:
@@ -87,7 +123,7 @@ def setup_messages_router(
             if raw.notes:
                 preview += f"\n<i>{raw.notes}</i>"
             if raw.remind_at:
-                local_dt = raw.remind_at.astimezone(ZoneInfo(config.timezone))
+                local_dt = raw.remind_at.astimezone(ZoneInfo(user_tz))
                 preview += f"\n📅 {local_dt.strftime('%d.%m.%Y %H:%M')}"
             if raw.recurrence:
                 preview += "\n🔄 Повторяется"
@@ -114,7 +150,9 @@ def setup_messages_router(
         os.system(f"ffmpeg -y -i {ogg_path} -ar 16000 -ac 1 -c:a pcm_s16le {wav_path} >/dev/null 2>&1")
 
         model = _get_whisper_model()
-        segments, info = model.transcribe(wav_path, beam_size=5, language="ru")
+        import os
+        use_vad = os.getenv("STT_VAD", "true").lower() != "false"
+        segments, info = model.transcribe(wav_path, beam_size=5, language="ru", vad_filter=use_vad)
         text = "".join([seg.text for seg in segments]).strip()
 
         os.unlink(ogg_path)
@@ -206,7 +244,8 @@ def setup_messages_router(
 
         # Otherwise treat as new task
         await message.answer("🔍 Понял, обрабатываю…")
-        adapter = ManualAdapter(llm_client, tz_name=config.timezone)
+        user_tz = await get_user_tz_name(user_repo, message.from_user.id, config.timezone)
+        adapter = ManualAdapter(llm_client, tz_name=user_tz)
         tasks = await adapter.extract(text)
 
         if not tasks:
@@ -224,7 +263,7 @@ def setup_messages_router(
             if raw.assignee_username:
                 preview += f"\n👤 @{raw.assignee_username}"
             if raw.remind_at:
-                local_dt = raw.remind_at.astimezone(ZoneInfo(config.timezone))
+                local_dt = raw.remind_at.astimezone(ZoneInfo(user_tz))
                 preview += f"\n📅 {local_dt.strftime('%d.%m.%Y %H:%M')}"
             await message.answer(
                 preview,

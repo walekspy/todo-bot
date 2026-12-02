@@ -48,7 +48,7 @@ async def main() -> None:
             scheduler=scheduler, bot=bot, settings_repo=settings_repo,
         )
         messages_router, pending_tasks = setup_messages_router(
-            llm_client, config, task_repo, member_repo=member_repo
+            llm_client, config, task_repo, member_repo=member_repo, user_repo=user_repo
         )
         callbacks_router = setup_callbacks_router(
             task_repo, config, pending_tasks, scheduler=scheduler, bot=bot,
@@ -59,6 +59,7 @@ async def main() -> None:
         snooze_fsm_router = setup_snooze_fsm_router(
             task_repo, config, llm_client, scheduler, bot,
             source_repo=source_repo, settings_repo=settings_repo,
+            user_repo=user_repo,
         )
 
         # Order matters: FSM and callbacks before catch-all text handler
@@ -145,6 +146,7 @@ async def main() -> None:
 
         await bot.set_my_commands([
             BotCommand(command="add", description="Добавить задачу вручную"),
+            BotCommand(command="tz", description="Мой часовой пояс"),
             BotCommand(command="list", description="Список активных задач"),
             BotCommand(command="today", description="Задачи на сегодня"),
             BotCommand(command="done", description="Отметить задачу выполненной"),

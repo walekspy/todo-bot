@@ -11,6 +11,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from aiogram import Bot
 from bot.config import Config
 from bot.db.repository import TaskRepo
+from bot.tz_utils import get_user_tz_name
 
 # Fast path for bare HH:MM time inputs
 _HHMM_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
@@ -38,6 +39,7 @@ def setup_snooze_fsm_router(
     bot: Bot,
     source_repo=None,
     settings_repo=None,
+    user_repo=None,
 ) -> Router:
     router = Router()
     _source_repo = source_repo
@@ -49,7 +51,8 @@ def setup_snooze_fsm_router(
         task_id = data.get("task_id")
         await state.clear()
 
-        tz = ZoneInfo(config.timezone)
+        tz_name = await get_user_tz_name(user_repo, message.from_user.id, config.timezone)
+        tz = ZoneInfo(tz_name)
         now = datetime.now(tz)
 
         # Normalize input: collapse spaces around colon, strip
@@ -76,7 +79,7 @@ def setup_snooze_fsm_router(
                 cleaned,
                 languages=["ru", "en"],
                 settings={
-                    "TIMEZONE": config.timezone,
+                    "TIMEZONE": tz_name,
                     "RETURN_AS_TIMEZONE_AWARE": True,
                     "PREFER_DATES_FROM": "future",
                     "RELATIVE_BASE": now,
@@ -135,8 +138,9 @@ def setup_snooze_fsm_router(
         import uuid
 
         try:
+            add_tz = await get_user_tz_name(user_repo, message.from_user.id, config.timezone)
             raw_tasks = await extract_tasks(
-                llm_client, message.text, tz_name=config.timezone
+                llm_client, message.text, tz_name=add_tz
             )
         except Exception as e:
             await message.answer(f"Ошибка обработки: {e}")
@@ -146,7 +150,7 @@ def setup_snooze_fsm_router(
             await message.answer("Не удалось распознать задачу. Попробуй написать иначе.")
             return
 
-        tz = ZoneInfo(config.timezone)
+        tz = ZoneInfo(add_tz)
         for raw in raw_tasks:
             tmp_id = str(uuid.uuid4())
             from bot.handlers.messages import _pending
