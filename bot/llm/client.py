@@ -40,6 +40,27 @@ OLLAMA_BASE_URL = "http://localhost:11434/v1"
 HERMES_BASE_URL = "http://127.0.0.1:8642/v1"
 OPENCODE_GO_BASE_URL = "https://opencode.ai/zen/go/v1"
 
+
+_CLIENTS: dict = {}
+
+
+def _get_cached_client(api_key: str, base_url: str):
+    """Reuse one AsyncOpenAI per (key, base_url): keeps the HTTP connection pool
+    warm (no fresh TLS handshake per request) and caps latency with a timeout
+    plus a single retry instead of hanging for minutes."""
+    import openai
+
+    key = (api_key, base_url)
+    if key not in _CLIENTS:
+        _CLIENTS[key] = openai.AsyncOpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            default_headers={"x-opencode-session": _opencode_session_id()},
+            timeout=30.0,
+            max_retries=1,
+        )
+    return _CLIENTS[key]
+
 # Default models per provider
 DEFAULT_MODELS = {
     "groq": "llama-3.3-70b-versatile",
@@ -97,10 +118,8 @@ class LLMClient:
         return response.content[0].text
 
     async def _complete_openai_compat(self, system: str, user: str, fallback: bool = False) -> str:
-        import openai
-        headers = {"x-opencode-session": _opencode_session_id()}
         if fallback:
-            client = openai.AsyncOpenAI(api_key=self.fallback_key or self.api_key, base_url=OPENCODE_GO_BASE_URL, default_headers=headers)
+            client = _get_cached_client(self.fallback_key or self.api_key, OPENCODE_GO_BASE_URL)
             model = "deepseek-v4.1-flash"
         else:
             base_urls = {
@@ -108,11 +127,7 @@ class LLMClient:
                 "ollama": OLLAMA_BASE_URL,
                 "opencode-go": OPENCODE_GO_BASE_URL,
             }
-            client = openai.AsyncOpenAI(
-                api_key=self.api_key,
-                base_url=base_urls.get(self.provider),
-                default_headers=headers,
-            )
+            client = _get_cached_client(self.api_key, base_urls.get(self.provider))
             model = self.model
         response = await client.chat.completions.create(
             model=model,

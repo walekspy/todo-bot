@@ -152,7 +152,8 @@ def setup_messages_router(
         model = _get_whisper_model()
         import os
         use_vad = os.getenv("STT_VAD", "true").lower() != "false"
-        segments, info = model.transcribe(wav_path, beam_size=5, language="ru", vad_filter=use_vad)
+        beam_size = int(os.getenv("STT_BEAM_SIZE", "1"))
+        segments, info = model.transcribe(wav_path, beam_size=beam_size, language="ru", vad_filter=use_vad)
         text = "".join([seg.text for seg in segments]).strip()
 
         os.unlink(ogg_path)
