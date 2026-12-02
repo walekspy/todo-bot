@@ -60,6 +60,11 @@ async def reschedule_anchored_tasks(task_repo, scheduler, bot, config, owner_id:
     for task in tasks:
         if not task.remind_at:
             continue
+        if task.anchor_offset_min < 0:
+            # "Before meal" reminder: shifting it after the meal was logged
+            # is pointless — it was due BEFORE eating. Leave it as scheduled.
+            logger.info("meals: task %s skipped (before-meal reminder)", task.id)
+            continue
         # Only today's occurrences: a recurring task already advanced to a
         # future day must keep its schedule.
         if task.remind_at.astimezone(tz).date() != today:

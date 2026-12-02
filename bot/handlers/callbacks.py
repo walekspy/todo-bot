@@ -70,7 +70,7 @@ def setup_callbacks_router(
             assignee_username=getattr(raw, "assignee_username", None),
             notify_chat_id=notify_chat_id,
             anchor_meal=getattr(raw, "anchor_meal", None),
-            anchor_offset_min=getattr(raw, "anchor_offset_min", 15) or 15,
+            anchor_offset_min=(15 if getattr(raw, "anchor_offset_min", None) is None else raw.anchor_offset_min),
         )
         await task_repo.save(task)
         from bot.scheduler.jobs import task_reminder_job

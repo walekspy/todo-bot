@@ -29,8 +29,8 @@ Return EXACTLY a JSON array — nothing before, nothing after:
     "priority": "low | medium | high (default medium)",
     "time_expression": "time or date+time in plain Russian, e.g. 'через 2 минуты', 'завтра в 14:00', 'через 5 минут' — null if the task is anchored to a meal",
     "recurrence": "cron string or null",
-    "anchor_meal": "\"breakfast\" | \"lunch\" | \"dinner\" | null — set when the task is tied to a meal: 'после завтрака'→breakfast, 'после обеда'→lunch, 'после ужина'→dinner",
-    "anchor_offset_min": "integer minutes AFTER the meal (default 15); 'через 20 минут после ужина'→20; null if no anchor"
+    "anchor_meal": "\"breakfast\" | \"lunch\" | \"dinner\" | null — set when the task is tied to a meal: 'после завтрака'→breakfast, 'после обеда'→lunch, 'после ужина'→dinner; same for 'во время ...' and 'за N минут до ...'",
+    "anchor_offset_min": "integer minutes relative to the meal: 'после'→positive (default 15), 'во время'→0, 'за 30 минут до'→-30; null if no anchor"
   }
 ]
 
@@ -38,6 +38,9 @@ MEAL ANCHOR EXAMPLES:
 - "напоминай магний каждый день после ужина" → anchor_meal="dinner", anchor_offset_min=15, recurrence="0 19 * * *", time_expression=null
 - "витамин D через 20 минут после завтрака ежедневно" → anchor_meal="breakfast", anchor_offset_min=20, recurrence="0 8 * * *", time_expression=null
 - "напомни лекарство после обеда" → anchor_meal="lunch", anchor_offset_min=15, recurrence=null, time_expression=null
+- "омега во время завтрака каждый день" → anchor_meal="breakfast", anchor_offset_min=0, recurrence="0 8 * * *", time_expression=null
+- "за 30 минут до ужина принять таблетку" → anchor_meal="dinner", anchor_offset_min=-30, time_expression=null
+- "лекарство за 15 минут до еды" (meal not named) → pick the NEXT upcoming meal by current time (breakfast 08:00, lunch 13:00, dinner 19:00) and set anchor_offset_min=-15
 
 CORRECTION EXAMPLES:
 - "задать" or "задать в" → "задачу"
@@ -266,11 +269,14 @@ async def extract_tasks(
             anchor_meal = item.get("anchor_meal")
             if anchor_meal not in ("breakfast", "lunch", "dinner"):
                 anchor_meal = None
-            anchor_offset = item.get("anchor_offset_min") or 15
-            try:
-                anchor_offset = max(0, int(anchor_offset))
-            except (TypeError, ValueError):
+            raw_offset = item.get("anchor_offset_min")
+            if raw_offset is None:
                 anchor_offset = 15
+            else:
+                try:
+                    anchor_offset = max(-240, min(720, int(raw_offset)))
+                except (TypeError, ValueError):
+                    anchor_offset = 15
             if anchor_meal and not time_expr:
                 # Meal-anchored task without explicit time: fire at today's
                 # default anchor + offset; if that already passed — tomorrow.

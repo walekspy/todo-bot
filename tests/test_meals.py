@@ -55,6 +55,50 @@ async def test_extract_anchor_from_llm_json():
 
 
 @pytest.mark.asyncio
+async def test_extract_anchor_during_meal_zero_offset():
+    """'Во время ужина' → offset=0 must survive (regression: `or 15` killed 0)."""
+    payload = ('[{"title": "Омега", "notes": null, "priority": "medium", '
+               '"time_expression": null, "recurrence": "0 19 * * *", '
+               '"anchor_meal": "dinner", "anchor_offset_min": 0}]')
+    client = AsyncMock()
+    client.complete = AsyncMock(return_value=payload)
+    tasks = await extract_tasks(client, "омега во время ужина каждый день", tz_name="Asia/Vladivostok")
+    assert tasks[0].anchor_offset_min == 0
+    local = tasks[0].remind_at.astimezone(TZ)
+    assert (local.hour, local.minute) == (19, 0)
+
+
+@pytest.mark.asyncio
+async def test_extract_anchor_before_meal_negative_offset():
+    """'За 30 минут до ужина' → offset=-30, remind at 18:30."""
+    payload = ('[{"title": "Таблетка", "notes": null, "priority": "medium", '
+               '"time_expression": null, "recurrence": null, '
+               '"anchor_meal": "dinner", "anchor_offset_min": -30}]')
+    client = AsyncMock()
+    client.complete = AsyncMock(return_value=payload)
+    tasks = await extract_tasks(client, "за 30 минут до ужина принять таблетку", tz_name="Asia/Vladivostok")
+    assert tasks[0].anchor_offset_min == -30
+    local = tasks[0].remind_at.astimezone(TZ)
+    assert (local.hour, local.minute) == (18, 30)
+
+
+@pytest.mark.asyncio
+async def test_before_meal_task_not_shifted_on_meal_log(tmp_path):
+    """Before-meal reminders are not rescheduled after the meal happened."""
+    async with get_connection(tmp_path / "test.db") as conn:
+        repo = TaskRepo(conn)
+        now_utc = datetime.now(timezone.utc)
+        today_local = now_utc.astimezone(TZ).date()
+        before = Task(title="До ужина", owner_id=1, chat_id=1,
+                      remind_at=default_anchor_dt("dinner", today_local, TZ, -30).astimezone(timezone.utc),
+                      anchor_meal="dinner", anchor_offset_min=-30)
+        await repo.save(before)
+        shifted = await reschedule_anchored_tasks(repo, None, None, None, 1, "dinner", now_utc, TZ)
+        assert shifted == []
+        assert (await repo.get(before.id)).remind_at == before.remind_at
+
+
+@pytest.mark.asyncio
 async def test_meal_log_shifts_pending_tasks(tmp_path):
     async with get_connection(tmp_path / "test.db") as conn:
         repo = TaskRepo(conn)
