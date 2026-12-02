@@ -28,8 +28,9 @@ def _get_whisper_model():
         from faster_whisper import WhisperModel
         import os
         model_name = os.getenv("STT_MODEL", "base")
-        logger.info("Loading STT model '%s' (int8, cpu)", model_name)
-        _whisper_model = WhisperModel(model_name, device="cpu", compute_type="int8")
+        cpu_threads = int(os.getenv("STT_CPU_THREADS", "2"))
+        logger.info("Loading STT model '%s' (int8, cpu, threads=%d)", model_name, cpu_threads)
+        _whisper_model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=cpu_threads)
     return _whisper_model
 
 # Cached bot username for group mention check
@@ -153,8 +154,13 @@ def setup_messages_router(
         import os
         use_vad = os.getenv("STT_VAD", "true").lower() != "false"
         beam_size = int(os.getenv("STT_BEAM_SIZE", "1"))
+        import time as _time
+        _t0 = _time.monotonic()
         segments, info = model.transcribe(wav_path, beam_size=beam_size, language="ru", vad_filter=use_vad)
         text = "".join([seg.text for seg in segments]).strip()
+        logger.info("STT: %.1fs аудио обработано за %.1fs (модель %s, beam=%d)",
+                    info.duration, _time.monotonic() - _t0,
+                    os.getenv("STT_MODEL", "base"), beam_size)
 
         os.unlink(ogg_path)
         os.unlink(wav_path)
