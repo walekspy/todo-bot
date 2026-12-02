@@ -10,3 +10,8 @@ build/
 .superpowers/
 .claude/
 .venv/
+
+# venv should never be tracked
+venv/
+.hermes/
+docs/superpowers/
