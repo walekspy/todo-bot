@@ -181,6 +181,7 @@ def setup_messages_router(
         os.system(f"ffmpeg -y -i {ogg_path} -ar 16000 -ac 1 -c:a pcm_s16le {wav_path} >/dev/null 2>&1")
 
         import os
+        import asyncio
         import time as _time
         backend = os.getenv("STT_BACKEND", "vosk")
         _t0 = _time.monotonic()
