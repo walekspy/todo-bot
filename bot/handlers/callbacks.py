@@ -12,6 +12,7 @@ from bot.db.repository import TaskRepo, ChatMemberRepo, ChatSettingsRepo
 from bot.keyboards.snooze import snooze_keyboard
 from bot.keyboards.reminder import reminder_keyboard
 from bot.handlers.snooze_fsm import CustomSnoozeStates, WatchStates
+from bot.tz_utils import get_user_tz_name
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +27,7 @@ def setup_callbacks_router(
     llm_client=None,
     member_repo: ChatMemberRepo = None,
     settings_repo: ChatSettingsRepo = None,
+    user_repo=None,
 ) -> Router:
     router = Router()
 
@@ -86,7 +88,10 @@ def setup_callbacks_router(
         )
         confirm_text = f"✅ Задача сохранена: <b>{task.title}</b>"
         if task.remind_at:
-            local_dt = task.remind_at.astimezone(ZoneInfo(config.timezone))
+            user_tz = ZoneInfo(await get_user_tz_name(
+                user_repo, callback.from_user.id, config.timezone
+            ))
+            local_dt = task.remind_at.astimezone(user_tz)
             confirm_text += f"\n📅 {local_dt.strftime('%d.%m.%Y %H:%M')}"
         if task.recurrence:
             confirm_text += "\n🔄 Повторяется"
@@ -144,7 +149,10 @@ def setup_callbacks_router(
         # ── Recurring task: reschedule instead of closing ──
         if task.recurrence:
             try:
-                tz = ZoneInfo(config.timezone)
+                owner_tz = ZoneInfo(await get_user_tz_name(
+                    user_repo, task.owner_id, config.timezone
+                ))
+                tz = owner_tz
                 now = datetime.now(tz)
                 # Use now as base so we don't skip a day when remind_at was
                 # already advanced by the past-due logic.
@@ -252,7 +260,9 @@ def setup_callbacks_router(
         option = parts[1]
         task_id = parts[2]
 
-        tz = ZoneInfo(config.timezone)
+        tz = ZoneInfo(await get_user_tz_name(
+            user_repo, callback.from_user.id, config.timezone
+        ))
         now_local = datetime.now(tz)
         warning = ""
 

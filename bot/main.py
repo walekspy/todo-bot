@@ -54,6 +54,7 @@ async def main() -> None:
             task_repo, config, pending_tasks, scheduler=scheduler, bot=bot,
             source_repo=source_repo, llm_client=llm_client,
             member_repo=member_repo, settings_repo=settings_repo,
+            user_repo=user_repo,
         )
 
         snooze_fsm_router = setup_snooze_fsm_router(

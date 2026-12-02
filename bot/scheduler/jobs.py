@@ -50,7 +50,12 @@ async def task_reminder_job(
     if task.recurrence and task.remind_at and task.remind_at.date() < now.date():
         from croniter import croniter
         from zoneinfo import ZoneInfo
-        tz = ZoneInfo(config.timezone)
+        from bot.db.repository import UserRepo
+        from bot.tz_utils import get_user_tz_name
+        tz_name = await get_user_tz_name(
+            UserRepo(task_repo.conn), task.owner_id, config.timezone
+        )
+        tz = ZoneInfo(tz_name)
         base = task.remind_at.astimezone(tz)
         cron = croniter(task.recurrence, base)
         next_dt = cron.get_next(datetime)
