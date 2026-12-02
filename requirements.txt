@@ -15,3 +15,11 @@ pytest-mock==3.14.0
 sqlalchemy>=1.4,<2
 croniter
 timezonefinder<7
+
+# Voice STT (QEMU CPU: numpy must stay <2, av 15+ breaks faster-whisper 1.2.1)
+faster-whisper==1.2.1
+av==14.2.0
+numpy<2.0
+
+# Local STT (primary): vosk small-ru ~realtime on this 2-vCPU QEMU; whisper kept as fallback
+vosk==0.3.45

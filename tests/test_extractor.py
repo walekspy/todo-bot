@@ -22,10 +22,25 @@ async def test_extract_tasks_from_free_text():
 
 @pytest.mark.asyncio
 async def test_extract_tasks_returns_empty_on_bad_json():
+    """Bad LLM JSON no longer returns []: extractor falls back to a local
+    dateparser-based task built from the raw text."""
     mock_client = AsyncMock()
     mock_client.complete = AsyncMock(return_value="not valid json at all")
     tasks = await extract_tasks(mock_client, "hello world")
-    assert tasks == []
+    assert len(tasks) == 1
+    assert tasks[0].title == "hello world"
+
+
+@pytest.mark.asyncio
+async def test_extract_tasks_fallback_on_llm_error():
+    """When the LLM is unavailable (timeout/network/500), the bot must still
+    create a task locally via dateparser instead of failing."""
+    mock_client = AsyncMock()
+    mock_client.complete = AsyncMock(side_effect=ConnectionError("LLM down"))
+    tasks = await extract_tasks(mock_client, "напомни оплатить ПСБ завтра в 19:00", tz_name="UTC")
+    assert len(tasks) == 1
+    assert "псб" in tasks[0].title.lower()
+    assert tasks[0].remind_at is not None
 
 
 @pytest.mark.asyncio

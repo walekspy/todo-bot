@@ -18,6 +18,36 @@ from bot.tz_utils import get_user_tz_name, tz_from_coords, format_offset
 # Pending RawTask objects awaiting user confirmation: {tmp_id: RawTask}
 _pending: dict = {}
 
+# Lazy-loaded Vosk model singleton (primary STT: near-realtime on weak CPU)
+_vosk_model = None
+
+
+def _get_vosk_model():
+    global _vosk_model
+    if _vosk_model is None:
+        import os
+        from vosk import Model, SetLogLevel
+        SetLogLevel(-1)
+        path = os.getenv("VOSK_MODEL_PATH", "/opt/todo-bot/models/vosk-model-small-ru-0.22")
+        logger.info("Loading Vosk model from %s", path)
+        _vosk_model = Model(path)
+    return _vosk_model
+
+
+def _transcribe_vosk(wav_path: str) -> str:
+    import json
+    import wave
+    from vosk import KaldiRecognizer
+    wf = wave.open(wav_path, "rb")
+    rec = KaldiRecognizer(_get_vosk_model(), wf.getframerate())
+    while True:
+        data = wf.readframes(4000)
+        if not data:
+            break
+        rec.AcceptWaveform(data)
+    return json.loads(rec.FinalResult()).get("text", "").strip()
+
+
 # Lazy-loaded Whisper model singleton to avoid reloading on every voice message
 _whisper_model = None
 logger = logging.getLogger(__name__)
@@ -28,8 +58,9 @@ def _get_whisper_model():
         from faster_whisper import WhisperModel
         import os
         model_name = os.getenv("STT_MODEL", "base")
-        logger.info("Loading STT model '%s' (int8, cpu)", model_name)
-        _whisper_model = WhisperModel(model_name, device="cpu", compute_type="int8")
+        cpu_threads = int(os.getenv("STT_CPU_THREADS", "2"))
+        logger.info("Loading STT model '%s' (int8, cpu, threads=%d)", model_name, cpu_threads)
+        _whisper_model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=cpu_threads)
     return _whisper_model
 
 # Cached bot username for group mention check
@@ -149,11 +180,23 @@ def setup_messages_router(
         wav_path = ogg_path.replace(".ogg", ".wav")
         os.system(f"ffmpeg -y -i {ogg_path} -ar 16000 -ac 1 -c:a pcm_s16le {wav_path} >/dev/null 2>&1")
 
-        model = _get_whisper_model()
         import os
-        use_vad = os.getenv("STT_VAD", "true").lower() != "false"
-        segments, info = model.transcribe(wav_path, beam_size=5, language="ru", vad_filter=use_vad)
-        text = "".join([seg.text for seg in segments]).strip()
+        import asyncio
+        import time as _time
+        backend = os.getenv("STT_BACKEND", "vosk")
+        _t0 = _time.monotonic()
+        if backend == "vosk":
+            text = await asyncio.to_thread(_transcribe_vosk, wav_path)
+            audio_dur = 0.0
+        else:
+            model = _get_whisper_model()
+            use_vad = os.getenv("STT_VAD", "true").lower() != "false"
+            beam_size = int(os.getenv("STT_BEAM_SIZE", "1"))
+            segments, info = model.transcribe(wav_path, beam_size=beam_size, language="ru", vad_filter=use_vad)
+            text = "".join([seg.text for seg in segments]).strip()
+            audio_dur = info.duration
+        logger.info("STT[%s]: %.1fs аудио обработано за %.1fs",
+                    backend, audio_dur, _time.monotonic() - _t0)
 
         os.unlink(ogg_path)
         os.unlink(wav_path)

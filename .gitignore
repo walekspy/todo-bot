@@ -15,3 +15,6 @@ build/
 venv/
 .hermes/
 docs/superpowers/
+
+# STT models are downloaded artifacts, not code
+models/

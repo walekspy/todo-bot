@@ -172,8 +172,8 @@ async def extract_tasks(
         else:
             logger.info("extract_tasks: LLM raw response: %r", raw_json[:500])
     except Exception as e:
-        logger.error("extract_tasks: LLM error: %s", e)
-        raise
+        logger.error("extract_tasks: LLM error: %s — falling back to local dateparser", e)
+        raw_json = "[]"
 
     try:
         raw_json = _strip_json_fences(raw_json)
