@@ -48,7 +48,7 @@ def _fmt_offset(offset: int) -> str:
     return f"+{offset} мин после еды"
 
 
-async def _schedule_task(scheduler, task) -> None:
+async def _schedule_task(scheduler, task, bot, task_repo, config) -> None:
     if scheduler is None or not task.remind_at:
         return
     from bot.scheduler.jobs import task_reminder_job
@@ -56,9 +56,15 @@ async def _schedule_task(scheduler, task) -> None:
         task_reminder_job,
         trigger="date",
         run_date=task.remind_at,
-        id=task.id,
-        args=[task.id],
+        id=f"reminder_{task.id}",
         replace_existing=True,
+        kwargs={
+            "task_id": task.id,
+            "bot": bot,
+            "task_repo": task_repo,
+            "config": config,
+            "scheduler": scheduler,
+        },
         misfire_grace_time=300,
         coalesce=True,
     )
@@ -287,7 +293,7 @@ def setup_meals_router(task_repo, config, scheduler=None, bot: Bot = None, user_
             anchor_offset_min=offset,
         )
         await task_repo.save(task)
-        await _schedule_task(scheduler, task)
+        await _schedule_task(scheduler, task, bot, task_repo, config)
         await state.clear()
         await callback.message.edit_text(
             f"✅ Создано: <b>{task.title}</b>\n"
@@ -351,7 +357,7 @@ def setup_meals_router(task_repo, config, scheduler=None, bot: Bot = None, user_
         if not task.due_at:
             task.due_at = task.remind_at
         await task_repo.save(task)
-        await _schedule_task(scheduler, task)
+        await _schedule_task(scheduler, task, bot, task_repo, config)
         await callback.message.edit_text(
             f"✅ «{task.title}» привязано: {MEAL_LABELS[meal]}, {_fmt_offset(offset)}.\n"
             f"Следующее напоминание: <b>{local_dt.strftime('%d.%m в %H:%M')}</b>",
