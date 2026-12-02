@@ -1,7 +1,7 @@
 """/meals command: view today's meal anchors, log actual meals, configure usual times."""
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from aiogram import Bot, F, Router
@@ -24,6 +24,44 @@ _TIME_RE = re.compile(r"^(\d{1,2})[:.](\d{2})$")
 
 class MealSettingsSG(StatesGroup):
     waiting_time = State()
+
+
+class MealAddSG(StatesGroup):
+    waiting_title = State()
+    waiting_offset = State()       # offset chosen via buttons
+    waiting_custom_offset = State()
+
+
+_OFFSET_CHOICES = (("Во время", 0), ("+15 мин", 15), ("+30 мин", 30), ("За 30 мин до", -30))
+_RECURRENCES = {
+    "daily": ("Каждый день", "FREQ=DAILY"),
+    "weekdays": ("По будням", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"),
+    "once": ("Один раз", None),
+}
+
+
+def _fmt_offset(offset: int) -> str:
+    if offset == 0:
+        return "во время еды"
+    if offset < 0:
+        return f"за {-offset} мин до еды"
+    return f"+{offset} мин после еды"
+
+
+async def _schedule_task(scheduler, task) -> None:
+    if scheduler is None or not task.remind_at:
+        return
+    from bot.scheduler.jobs import task_reminder_job
+    scheduler.add_job(
+        task_reminder_job,
+        trigger="date",
+        run_date=task.remind_at,
+        id=task.id,
+        args=[task.id],
+        replace_existing=True,
+        misfire_grace_time=300,
+        coalesce=True,
+    )
 
 
 def setup_meals_router(task_repo, config, scheduler=None, bot: Bot = None, user_repo=None) -> Router:
@@ -51,7 +89,10 @@ def setup_meals_router(task_repo, config, scheduler=None, bot: Bot = None, user_
         lines.append("\nНажми «поел» — привязанные напоминания сдвинутся.")
         lines.append("Без отметки напоминания придут по расписанию. ⚙️ — настроить своё время.")
         buttons = [
-            [InlineKeyboardButton(text=f"{MEAL_LABELS[m]} — поел сейчас", callback_data=f"meal:log:{m}")]
+            [
+                InlineKeyboardButton(text=f"{MEAL_LABELS[m]} — поел сейчас", callback_data=f"meal:log:{m}"),
+                InlineKeyboardButton(text="➕", callback_data=f"meal:add:{m}"),
+            ]
             for m in MEALS
         ]
         buttons.append([
@@ -133,5 +174,189 @@ def setup_meals_router(task_repo, config, scheduler=None, bot: Bot = None, user_
             f"✅ {MEAL_LABELS[meal]}: твоё обычное время — <b>{hhmm}</b>.\n\n" + text,
             parse_mode="HTML", reply_markup=markup,
         )
+
+    # ── Manual add: /meals ➕ -> title -> offset -> recurrence (no LLM) ──
+
+    def _offset_keyboard(prefix: str) -> InlineKeyboardMarkup:
+        rows = [[InlineKeyboardButton(text=label, callback_data=f"{prefix}:{value}")]
+                for label, value in _OFFSET_CHOICES]
+        rows.append([InlineKeyboardButton(text="Своё…", callback_data=f"{prefix}:custom")])
+        return InlineKeyboardMarkup(inline_keyboard=rows)
+
+    @router.callback_query(F.data.startswith("meal:add:"))
+    async def on_add_start(callback: CallbackQuery, state: FSMContext) -> None:
+        meal = callback.data.split(":", 2)[2]
+        if meal not in MEALS:
+            await callback.answer()
+            return
+        await state.set_state(MealAddSG.waiting_title)
+        await state.update_data(meal=meal)
+        await callback.message.answer(
+            f"➕ Новый витамин/лекарство к якорю {MEAL_LABELS[meal]}.\nВведи название, например <b>Цинк</b>:",
+            parse_mode="HTML",
+        )
+        await callback.answer()
+
+    @router.message(MealAddSG.waiting_title)
+    async def on_add_title(message: Message, state: FSMContext) -> None:
+        title = (message.text or "").strip()
+        if not title:
+            await message.answer("Название пустое, введи ещё раз:")
+            return
+        await state.update_data(title=title[:200])
+        await state.set_state(MealAddSG.waiting_offset)
+        await message.answer(
+            f"«{title}» — когда напоминать относительно еды?",
+            reply_markup=_offset_keyboard("meal:addoff"),
+        )
+
+    @router.callback_query(F.data.startswith("meal:addoff:"))
+    async def on_add_offset(callback: CallbackQuery, state: FSMContext) -> None:
+        data = await state.get_data()
+        if not data.get("title"):
+            await callback.answer("Сессия истекла, начни заново из /meals", show_alert=True)
+            return
+        raw = callback.data.rsplit(":", 1)[1]
+        if raw == "custom":
+            await state.set_state(MealAddSG.waiting_custom_offset)
+            await callback.message.answer(
+                "Введи минуты относительно еды: <b>20</b> = через 20 мин после, "
+                "<b>-20</b> = за 20 мин до, <b>0</b> = во время:",
+                parse_mode="HTML",
+            )
+            await callback.answer()
+            return
+        await state.update_data(offset=int(raw))
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=label, callback_data=f"meal:addrec:{key}")]
+            for key, (label, _) in _RECURRENCES.items()
+        ])
+        await callback.message.edit_text(
+            f"«{data['title']}» — {_fmt_offset(int(raw))}. Как повторять?",
+            reply_markup=kb,
+        )
+        await callback.answer()
+
+    @router.message(MealAddSG.waiting_custom_offset)
+    async def on_add_custom_offset(message: Message, state: FSMContext) -> None:
+        try:
+            offset = int((message.text or "").strip())
+            if not -240 <= offset <= 720:
+                raise ValueError
+        except ValueError:
+            await message.answer("Нужно целое число от -240 до 720. Попробуй ещё раз:")
+            return
+        await state.update_data(offset=offset)
+        await state.set_state(MealAddSG.waiting_offset)
+        data = await state.get_data()
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=label, callback_data=f"meal:addrec:{key}")]
+            for key, (label, _) in _RECURRENCES.items()
+        ])
+        await message.answer(
+            f"«{data['title']}» — {_fmt_offset(offset)}. Как повторять?",
+            reply_markup=kb,
+        )
+
+    @router.callback_query(F.data.startswith("meal:addrec:"))
+    async def on_add_recurrence(callback: CallbackQuery, state: FSMContext) -> None:
+        data = await state.get_data()
+        key = callback.data.rsplit(":", 1)[1]
+        if not data.get("title") or key not in _RECURRENCES:
+            await callback.answer("Сессия истекла, начни заново из /meals", show_alert=True)
+            return
+        meal = data["meal"]
+        offset = data.get("offset", 15)
+        rec_label, rrule = _RECURRENCES[key]
+        user_id = callback.from_user.id
+        tz = await _tz(user_id)
+        overrides = await meal_repo.get_default_times(user_id)
+        today = datetime.now(tz).date()
+        local_dt = default_anchor_dt(meal, today, tz, offset, overrides)
+        if local_dt <= datetime.now(tz):
+            local_dt += timedelta(days=1)
+        from bot.db.models import Task
+        task = Task(
+            title=data["title"],
+            owner_id=user_id,
+            chat_id=callback.message.chat.id,
+            remind_at=local_dt.astimezone(timezone.utc),
+            due_at=local_dt.astimezone(timezone.utc),
+            recurrence=rrule,
+            anchor_meal=meal,
+            anchor_offset_min=offset,
+        )
+        await task_repo.save(task)
+        await _schedule_task(scheduler, task)
+        await state.clear()
+        await callback.message.edit_text(
+            f"✅ Создано: <b>{task.title}</b>\n"
+            f"{MEAL_LABELS[meal]}, {_fmt_offset(offset)}, {rec_label.lower()}.\n"
+            f"Первое напоминание: <b>{local_dt.strftime('%d.%m в %H:%M')}</b>",
+            parse_mode="HTML",
+        )
+        await callback.answer("Создано!")
+
+    # ── Bind existing task to a meal anchor (🍽 in task lists) ──
+
+    @router.callback_query(F.data.startswith("meal:bind:"))
+    async def on_bind_start(callback: CallbackQuery) -> None:
+        task_id = callback.data.split(":", 2)[2]
+        task = await task_repo.get(task_id)
+        if not task or task.owner_id != callback.from_user.id:
+            await callback.answer("Задача не найдена", show_alert=True)
+            return
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=MEAL_LABELS[m], callback_data=f"meal:bindmeal:{task_id}:{m}")]
+            for m in MEALS
+        ])
+        await callback.message.answer(
+            f"🍽 Привязать «{task.title}» к какому приёму пищи?",
+            reply_markup=kb,
+        )
+        await callback.answer()
+
+    @router.callback_query(F.data.startswith("meal:bindmeal:"))
+    async def on_bind_meal(callback: CallbackQuery) -> None:
+        _, _, task_id, meal = callback.data.split(":", 3)
+        if meal not in MEALS:
+            await callback.answer()
+            return
+        rows = [[InlineKeyboardButton(text=label, callback_data=f"meal:bindoff:{task_id}:{meal}:{value}")]
+                for label, value in _OFFSET_CHOICES]
+        await callback.message.edit_text(
+            f"{MEAL_LABELS[meal]} — когда напоминать?",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        )
+        await callback.answer()
+
+    @router.callback_query(F.data.startswith("meal:bindoff:"))
+    async def on_bind_offset(callback: CallbackQuery) -> None:
+        _, _, task_id, meal, raw_offset = callback.data.split(":", 4)
+        task = await task_repo.get(task_id)
+        if not task or task.owner_id != callback.from_user.id or meal not in MEALS:
+            await callback.answer("Задача не найдена", show_alert=True)
+            return
+        offset = int(raw_offset)
+        user_id = callback.from_user.id
+        tz = await _tz(user_id)
+        overrides = await meal_repo.get_default_times(user_id)
+        today = datetime.now(tz).date()
+        local_dt = default_anchor_dt(meal, today, tz, offset, overrides)
+        if local_dt <= datetime.now(tz):
+            local_dt += timedelta(days=1)
+        task.anchor_meal = meal
+        task.anchor_offset_min = offset
+        task.remind_at = local_dt.astimezone(timezone.utc)
+        if not task.due_at:
+            task.due_at = task.remind_at
+        await task_repo.save(task)
+        await _schedule_task(scheduler, task)
+        await callback.message.edit_text(
+            f"✅ «{task.title}» привязано: {MEAL_LABELS[meal]}, {_fmt_offset(offset)}.\n"
+            f"Следующее напоминание: <b>{local_dt.strftime('%d.%m в %H:%M')}</b>",
+            parse_mode="HTML",
+        )
+        await callback.answer("Привязано!")
 
     return router
