@@ -13,3 +13,4 @@ build/
 
 # venv should never be tracked
 venv/
+.hermes/
