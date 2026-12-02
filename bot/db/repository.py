@@ -271,6 +271,22 @@ class MealRepo:
         }
 
 
+    async def set_default_time(self, owner_id: int, meal: str, time_hhmm: str) -> None:
+        await self.conn.execute(
+            """INSERT INTO meal_settings (owner_id, meal, time) VALUES (?,?,?)
+               ON CONFLICT(owner_id, meal) DO UPDATE SET time=excluded.time""",
+            (owner_id, meal, time_hhmm),
+        )
+        await self.conn.commit()
+
+    async def get_default_times(self, owner_id: int) -> dict:
+        """{meal: 'HH:MM'} user-specific usual meal times."""
+        async with self.conn.execute(
+            "SELECT meal, time FROM meal_settings WHERE owner_id = ?", (owner_id,)
+        ) as cursor:
+            return {r["meal"]: r["time"] for r in await cursor.fetchall()}
+
+
 class WatchedSourceRepo:
     def __init__(self, conn: aiosqlite.Connection):
         self.conn = conn

@@ -88,6 +88,16 @@ CREATE TABLE IF NOT EXISTS meal_entries (
 )
 """
 
+CREATE_MEAL_SETTINGS_TABLE = """
+CREATE TABLE IF NOT EXISTS meal_settings (
+    owner_id INTEGER NOT NULL,
+    meal TEXT NOT NULL CHECK(meal IN ('breakfast','lunch','dinner')),
+    time TEXT NOT NULL,
+    PRIMARY KEY (owner_id, meal)
+)
+"""
+
+
 
 async def create_tables(conn: aiosqlite.Connection) -> None:
     await conn.execute("PRAGMA foreign_keys = ON")
@@ -98,6 +108,7 @@ async def create_tables(conn: aiosqlite.Connection) -> None:
     await conn.execute(CREATE_CHAT_SETTINGS_TABLE)
     await conn.execute(CREATE_CHAT_MEMBERS_TABLE)
     await conn.execute(CREATE_MEAL_ENTRIES_TABLE)
+    await conn.execute(CREATE_MEAL_SETTINGS_TABLE)
     # Migrations: add new columns if they don't exist yet
     for col, definition in [
         ("updated_at", "TEXT"),

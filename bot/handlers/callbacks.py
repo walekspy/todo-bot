@@ -72,6 +72,21 @@ def setup_callbacks_router(
             anchor_meal=getattr(raw, "anchor_meal", None),
             anchor_offset_min=(15 if getattr(raw, "anchor_offset_min", None) is None else raw.anchor_offset_min),
         )
+        if task.anchor_meal and task.remind_at:
+            # Apply the user's own usual meal time (if configured) to the
+            # date chosen by the extractor.
+            from bot.db.repository import MealRepo
+            from bot.meals import default_anchor_dt
+            user_id = callback.from_user.id
+            tz = ZoneInfo(await get_user_tz_name(user_repo, user_id, config.timezone) if user_repo else config.timezone)
+            overrides = await MealRepo(task_repo.conn).get_default_times(user_id)
+            local_dt = task.remind_at.astimezone(tz)
+            new_local = default_anchor_dt(task.anchor_meal, local_dt.date(), tz,
+                                          task.anchor_offset_min, overrides)
+            if new_local <= datetime.now(tz):
+                new_local = new_local + timedelta(days=1)
+            task.remind_at = new_local.astimezone(timezone.utc)
+            task.due_at = task.due_at or task.remind_at
         await task_repo.save(task)
         from bot.scheduler.jobs import task_reminder_job
         scheduler.add_job(
@@ -169,7 +184,9 @@ def setup_callbacks_router(
                 # anchor so today's shifted meal doesn't move the whole series.
                 if task.anchor_meal:
                     from bot.meals import snap_next_to_default_anchor
-                    next_dt = snap_next_to_default_anchor(task, next_dt, tz)
+                    from bot.db.repository import MealRepo
+                    overrides = await MealRepo(task_repo.conn).get_default_times(task.owner_id)
+                    next_dt = snap_next_to_default_anchor(task, next_dt, tz, overrides)
                     if next_dt <= now:
                         next_dt = next_dt + timedelta(days=1)
                 next_utc = next_dt.astimezone(timezone.utc)

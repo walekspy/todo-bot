@@ -23,6 +23,30 @@ def test_default_anchor_dt():
     assert dt.tzinfo == TZ
 
 
+def test_default_anchor_dt_user_override():
+    day = datetime(2026, 12, 2).date()
+    dt = default_anchor_dt("lunch", day, TZ, offset_min=15,
+                           overrides={"lunch": "14:30"})
+    assert (dt.hour, dt.minute) == (14, 45)
+    # Other meals unaffected by the override
+    dt2 = default_anchor_dt("dinner", day, TZ, overrides={"lunch": "14:30"})
+    assert (dt2.hour, dt2.minute) == (19, 0)
+
+
+@pytest.mark.asyncio
+async def test_meal_settings_repo_roundtrip(tmp_path):
+    async with get_connection(tmp_path / "test.db") as conn:
+        meals = MealRepo(conn)
+        assert await meals.get_default_times(1) == {}
+        await meals.set_default_time(1, "lunch", "14:30")
+        await meals.set_default_time(1, "lunch", "12:45")  # update
+        await meals.set_default_time(1, "dinner", "20:00")
+        times = await meals.get_default_times(1)
+        assert times == {"lunch": "12:45", "dinner": "20:00"}
+        # Per-user isolation
+        assert await meals.get_default_times(2) == {}
+
+
 def test_snap_next_to_default_anchor():
     task = Task(title="Магний", owner_id=1, chat_id=1,
                 remind_at=datetime.now(timezone.utc),

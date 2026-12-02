@@ -17,10 +17,17 @@ MEALS = ("breakfast", "lunch", "dinner")
 MEAL_LABELS = {"breakfast": "🍳 Завтрак", "lunch": "🍲 Обед", "dinner": "🍽 Ужин"}
 
 
-def default_meal_time(meal: str) -> tuple[int, int]:
-    """Usual local (hour, minute) of a meal; overridable via env."""
-    env_key = f"MEAL_{meal.upper()}_DEFAULT"
-    raw = os.getenv(env_key, {"breakfast": "08:00", "lunch": "13:00", "dinner": "19:00"}[meal])
+def default_meal_time(meal: str, overrides: dict | None = None) -> tuple[int, int]:
+    """Usual local (hour, minute) of a meal.
+
+    Resolution order: user's own setting (DB) → env → built-in default.
+    """
+    raw = None
+    if overrides and overrides.get(meal):
+        raw = overrides[meal]
+    if raw is None:
+        env_key = f"MEAL_{meal.upper()}_DEFAULT"
+        raw = os.getenv(env_key, {"breakfast": "08:00", "lunch": "13:00", "dinner": "19:00"}[meal])
     try:
         h, m = raw.split(":")
         return int(h), int(m)
@@ -28,9 +35,9 @@ def default_meal_time(meal: str) -> tuple[int, int]:
         return {"breakfast": (8, 0), "lunch": (13, 0), "dinner": (19, 0)}[meal]
 
 
-def default_anchor_dt(meal: str, day, tz: ZoneInfo, offset_min: int = 0) -> datetime:
+def default_anchor_dt(meal: str, day, tz: ZoneInfo, offset_min: int = 0, overrides: dict | None = None) -> datetime:
     """Default anchor datetime (local-aware) for a meal on a given local date."""
-    h, m = default_meal_time(meal)
+    h, m = default_meal_time(meal, overrides)
     return datetime(day.year, day.month, day.day, h, m, tzinfo=tz) + timedelta(minutes=offset_min)
 
 
@@ -93,10 +100,10 @@ async def reschedule_anchored_tasks(task_repo, scheduler, bot, config, owner_id:
     return shifted
 
 
-def snap_next_to_default_anchor(task, next_local: datetime, tz: ZoneInfo) -> datetime:
+def snap_next_to_default_anchor(task, next_local: datetime, tz: ZoneInfo, overrides: dict | None = None) -> datetime:
     """For recurring anchored tasks: keep the recurrence's next DATE but snap
     the time-of-day back to the default anchor (a shifted meal today must not
     permanently move the series)."""
     if not task.anchor_meal:
         return next_local
-    return default_anchor_dt(task.anchor_meal, next_local.date(), tz, task.anchor_offset_min)
+    return default_anchor_dt(task.anchor_meal, next_local.date(), tz, task.anchor_offset_min, overrides)
