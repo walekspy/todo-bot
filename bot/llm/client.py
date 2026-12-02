@@ -14,6 +14,26 @@ from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
 
+SESSION_ID_PATH = "/opt/todo-bot/data/opencode_session_id"
+
+
+def _opencode_session_id() -> str:
+    """Stable x-opencode-session id: OpenCode Go requires one per conversation."""
+    import uuid
+    from pathlib import Path
+
+    p = Path(SESSION_ID_PATH)
+    try:
+        if p.exists() and p.read_text().strip():
+            return p.read_text().strip()
+        sid = uuid.uuid4().hex
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(sid)
+        return sid
+    except Exception as e:
+        logger.warning("Could not persist opencode session id: %s", e)
+        return uuid.uuid4().hex
+
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 OLLAMA_BASE_URL = "http://localhost:11434/v1"
@@ -26,7 +46,7 @@ DEFAULT_MODELS = {
     "anthropic": "claude-haiku-4-5-20251001",
     "ollama": "llama3",
     "hermes": "hermes-agent",
-    "opencode-go": "kimi-k2.6",
+    "opencode-go": "deepseek-v4.1-flash",
 }
 
 
@@ -78,9 +98,10 @@ class LLMClient:
 
     async def _complete_openai_compat(self, system: str, user: str, fallback: bool = False) -> str:
         import openai
+        headers = {"x-opencode-session": _opencode_session_id()}
         if fallback:
-            client = openai.AsyncOpenAI(api_key=self.fallback_key or self.api_key, base_url=OPENCODE_GO_BASE_URL)
-            model = "kimi-k2.6"
+            client = openai.AsyncOpenAI(api_key=self.fallback_key or self.api_key, base_url=OPENCODE_GO_BASE_URL, default_headers=headers)
+            model = "deepseek-v4.1-flash"
         else:
             base_urls = {
                 "groq": GROQ_BASE_URL,
@@ -90,6 +111,7 @@ class LLMClient:
             client = openai.AsyncOpenAI(
                 api_key=self.api_key,
                 base_url=base_urls.get(self.provider),
+                default_headers=headers,
             )
             model = self.model
         response = await client.chat.completions.create(
