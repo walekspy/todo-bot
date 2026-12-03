@@ -99,6 +99,20 @@ CREATE TABLE IF NOT EXISTS meal_settings (
 
 
 
+CREATE_TASK_EVENTS_TABLE = """
+CREATE TABLE IF NOT EXISTS task_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id TEXT NOT NULL,
+    owner_id INTEGER NOT NULL,
+    event TEXT NOT NULL CHECK(event IN ('done','snooze','cancel')),
+    title TEXT NOT NULL DEFAULT '',
+    recurrence TEXT,
+    anchor_meal TEXT,
+    created_at TEXT NOT NULL
+)
+"""
+
+
 async def create_tables(conn: aiosqlite.Connection) -> None:
     await conn.execute("PRAGMA foreign_keys = ON")
     await conn.execute(CREATE_TASKS_TABLE)
@@ -109,6 +123,10 @@ async def create_tables(conn: aiosqlite.Connection) -> None:
     await conn.execute(CREATE_CHAT_MEMBERS_TABLE)
     await conn.execute(CREATE_MEAL_ENTRIES_TABLE)
     await conn.execute(CREATE_MEAL_SETTINGS_TABLE)
+    await conn.execute(CREATE_TASK_EVENTS_TABLE)
+    await conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_task_events_owner_date ON task_events(owner_id, created_at)"
+    )
     # Migrations: add new columns if they don't exist yet
     for col, definition in [
         ("updated_at", "TEXT"),

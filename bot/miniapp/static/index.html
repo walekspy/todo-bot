@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>todo-bot</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div id="app"><div class="card muted">Загрузка…</div></div>
+  <div class="tabbar" id="tabs">
+    <div data-tab="dashboard" class="on">Главная</div>
+    <div data-tab="tasks">Задачи</div>
+    <div data-tab="meals">Еда</div>
+    <div data-tab="reports">Отчёты</div>
+    <div data-tab="settings">Ещё</div>
+  </div>
+  <div id="modal-root"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

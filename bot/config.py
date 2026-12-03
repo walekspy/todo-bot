@@ -23,6 +23,11 @@ class Config:
     daily_summary_hour: int  # hour (0-23) in configured timezone for daily done summary
     timezone: str  # IANA timezone name, e.g. "Europe/Moscow"
     google_tasks_token_path: Optional[Path]  # None = Google Tasks sync disabled
+    miniapp_enabled: bool = False
+    miniapp_host: str = "127.0.0.1"
+    miniapp_port: int = 8001
+    miniapp_public_url: str = ""  # HTTPS URL for Telegram menu button; empty = no button
+    miniapp_dev_user_id: Optional[int] = None  # local browser testing only, never set in prod
 
     def __post_init__(self) -> None:
         for name, val in [
@@ -56,4 +61,9 @@ def load_config() -> Config:
         daily_summary_hour=int(os.getenv("DAILY_SUMMARY_HOUR", "22")),
         timezone=os.getenv("TIMEZONE", "Europe/Moscow"),
         google_tasks_token_path=Path(p) if (p := os.getenv("GOOGLE_TASKS_TOKEN_PATH")) else None,
+        miniapp_enabled=os.getenv("MINIAPP_ENABLED", "false").lower() == "true",
+        miniapp_host=os.getenv("MINIAPP_HOST", "127.0.0.1"),
+        miniapp_port=int(os.getenv("MINIAPP_PORT", "8001")),
+        miniapp_public_url=os.getenv("MINIAPP_PUBLIC_URL", ""),
+        miniapp_dev_user_id=int(u) if (u := os.getenv("MINIAPP_DEV_USER_ID")) else None,
     )

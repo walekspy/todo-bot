@@ -53,7 +53,7 @@ class TaskRepo:
 
     async def save(self, task: Task) -> None:
         await self.conn.execute(
-            """INSERT INTO tasks
+            """INSERT OR REPLACE INTO tasks
                (id, title, notes, status, priority, source, source_ref,
                 due_at, remind_at, recurrence, snoozed_until, snooze_count,
                 owner_id, assignee_id, assignee_username, notify_chat_id,
@@ -526,3 +526,39 @@ class ChatMemberRepo:
                 )
                 for r in await cursor.fetchall()
             ]
+
+
+class EventRepo:
+    """Completion history for stats: done/snooze/cancel per task occurrence."""
+
+    def __init__(self, conn: aiosqlite.Connection):
+        self.conn = conn
+
+    async def log(self, task: Task, event: str) -> None:
+        assert event in ("done", "snooze", "cancel")
+        await self.conn.execute(
+            """INSERT INTO task_events (task_id, owner_id, event, title, recurrence, anchor_meal, created_at)
+               VALUES (?,?,?,?,?,?,?)""",
+            (
+                task.id,
+                task.owner_id,
+                event,
+                task.title,
+                task.recurrence,
+                task.anchor_meal,
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+        await self.conn.commit()
+
+    async def list_for_owner(
+        self, owner_id: int, since: datetime, until: Optional[datetime] = None
+    ) -> list[aiosqlite.Row]:
+        query = "SELECT * FROM task_events WHERE owner_id = ? AND created_at >= ?"
+        params: list = [owner_id, since.isoformat()]
+        if until:
+            query += " AND created_at < ?"
+            params.append(until.isoformat())
+        query += " ORDER BY created_at"
+        async with self.conn.execute(query, params) as cursor:
+            return await cursor.fetchall()

@@ -23,3 +23,8 @@ numpy<2.0
 
 # Local STT (primary): vosk small-ru ~realtime on this 2-vCPU QEMU; whisper kept as fallback
 vosk==0.3.45
+
+# Mini App (optional, MINIAPP_ENABLED=true). pydantic pinned for aiogram 3.13 (<2.9)
+fastapi==0.115.6
+uvicorn>=0.30,<1
+pydantic==2.8.2

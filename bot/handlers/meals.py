@@ -34,9 +34,9 @@ class MealAddSG(StatesGroup):
 
 _OFFSET_CHOICES = (("Во время", 0), ("+15 мин", 15), ("+30 мин", 30), ("За 30 мин до", -30))
 _RECURRENCES = {
-    "daily": ("Каждый день", "FREQ=DAILY"),
-    "weekdays": ("По будням", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"),
-    "once": ("Один раз", None),
+    "daily": "Каждый день",
+    "weekdays": "По будням",
+    "once": "Один раз",
 }
 
 
@@ -273,7 +273,7 @@ def setup_meals_router(task_repo, config, scheduler=None, bot: Bot = None, user_
             return
         meal = data["meal"]
         offset = data.get("offset", 15)
-        rec_label, rrule = _RECURRENCES[key]
+        rec_label = _RECURRENCES[key]
         user_id = callback.from_user.id
         tz = await _tz(user_id)
         overrides = await meal_repo.get_default_times(user_id)
@@ -281,6 +281,11 @@ def setup_meals_router(task_repo, config, scheduler=None, bot: Bot = None, user_
         local_dt = default_anchor_dt(meal, today, tz, offset, overrides)
         if local_dt <= datetime.now(tz):
             local_dt += timedelta(days=1)
+        rrule = None  # cron expression in the user's local time (engine: croniter)
+        if key == "daily":
+            rrule = f"{local_dt.minute} {local_dt.hour} * * *"
+        elif key == "weekdays":
+            rrule = f"{local_dt.minute} {local_dt.hour} * * 1-5"
         from bot.db.models import Task
         task = Task(
             title=data["title"],
