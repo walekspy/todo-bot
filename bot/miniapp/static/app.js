@@ -307,6 +307,12 @@ async function render() {
   }
 }
 document.getElementById('tabs').addEventListener('click', e => {
-  if (e.target.dataset.tab) { state.tab = e.target.dataset.tab; render(); }
+  if (e.target.dataset.tab) {
+    state.tab = e.target.dataset.tab;
+    history.replaceState(null, '', '#' + state.tab);
+    render();
+  }
 });
+const initialTab = location.hash.slice(1);
+if (SCREENS[initialTab]) state.tab = initialTab;
 render();
