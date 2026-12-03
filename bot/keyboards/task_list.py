@@ -17,5 +17,9 @@ def done_list_keyboard(tasks: list[Task]) -> InlineKeyboardMarkup:
                 text="⏱",
                 callback_data=f"list_snooze:{task.id}",
             ),
+            InlineKeyboardButton(
+                text="🍽",
+                callback_data=f"meal:bind:{task.id}",
+            ),
         )
     return builder.as_markup()

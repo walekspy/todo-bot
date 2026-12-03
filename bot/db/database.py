@@ -76,6 +76,28 @@ CREATE TABLE IF NOT EXISTS chat_members (
 )
 """
 
+CREATE_MEAL_ENTRIES_TABLE = """
+CREATE TABLE IF NOT EXISTS meal_entries (
+    id TEXT PRIMARY KEY,
+    owner_id INTEGER NOT NULL,
+    meal TEXT NOT NULL CHECK(meal IN ('breakfast','lunch','dinner')),
+    entry_date TEXT NOT NULL,
+    eaten_at TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'manual',
+    UNIQUE(owner_id, meal, entry_date)
+)
+"""
+
+CREATE_MEAL_SETTINGS_TABLE = """
+CREATE TABLE IF NOT EXISTS meal_settings (
+    owner_id INTEGER NOT NULL,
+    meal TEXT NOT NULL CHECK(meal IN ('breakfast','lunch','dinner')),
+    time TEXT NOT NULL,
+    PRIMARY KEY (owner_id, meal)
+)
+"""
+
+
 
 async def create_tables(conn: aiosqlite.Connection) -> None:
     await conn.execute("PRAGMA foreign_keys = ON")
@@ -85,6 +107,8 @@ async def create_tables(conn: aiosqlite.Connection) -> None:
     await conn.execute(CREATE_USERS_TABLE)
     await conn.execute(CREATE_CHAT_SETTINGS_TABLE)
     await conn.execute(CREATE_CHAT_MEMBERS_TABLE)
+    await conn.execute(CREATE_MEAL_ENTRIES_TABLE)
+    await conn.execute(CREATE_MEAL_SETTINGS_TABLE)
     # Migrations: add new columns if they don't exist yet
     for col, definition in [
         ("updated_at", "TEXT"),
@@ -93,6 +117,8 @@ async def create_tables(conn: aiosqlite.Connection) -> None:
         ("google_updated_at", "TEXT"),
         ("assignee_username", "TEXT"),
         ("notify_chat_id", "INTEGER"),
+        ("anchor_meal", "TEXT"),
+        ("anchor_offset_min", "INTEGER DEFAULT 15"),
     ]:
         try:
             await conn.execute(f"ALTER TABLE tasks ADD COLUMN {col} {definition}")

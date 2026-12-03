@@ -42,6 +42,8 @@ def _row_to_task(row: aiosqlite.Row) -> Task:
         google_task_id=row["google_task_id"] if "google_task_id" in keys else None,
         google_tasklist_id=row["google_tasklist_id"] if "google_tasklist_id" in keys else None,
         google_updated_at=_parse_dt(row["google_updated_at"]) if "google_updated_at" in keys else None,
+        anchor_meal=row["anchor_meal"] if "anchor_meal" in keys else None,
+        anchor_offset_min=row["anchor_offset_min"] if "anchor_offset_min" in keys and row["anchor_offset_min"] is not None else 15,
     )
 
 
@@ -56,8 +58,9 @@ class TaskRepo:
                 due_at, remind_at, recurrence, snoozed_until, snooze_count,
                 owner_id, assignee_id, assignee_username, notify_chat_id,
                 chat_id, is_family, created_at,
-                updated_at, google_task_id, google_tasklist_id, google_updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                updated_at, google_task_id, google_tasklist_id, google_updated_at,
+                anchor_meal, anchor_offset_min)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 task.id, task.title, task.notes, task.status.value,
                 task.priority.value, task.source, task.source_ref,
@@ -68,6 +71,7 @@ class TaskRepo:
                 task.chat_id, int(task.is_family),
                 _fmt_dt(task.created_at), _fmt_dt(task.updated_at),
                 task.google_task_id, task.google_tasklist_id, _fmt_dt(task.google_updated_at),
+                task.anchor_meal, task.anchor_offset_min,
             ),
         )
         await self.conn.commit()
@@ -220,6 +224,67 @@ class TaskRepo:
             (_fmt_dt(start_utc), _fmt_dt(end_utc)),
         ) as cursor:
             return [r[0] for r in await cursor.fetchall()]
+
+
+    async def list_anchored_for_meal(self, owner_id: int, meal: str) -> list[Task]:
+        """All non-terminal tasks of a user anchored to a given meal."""
+        async with self.conn.execute(
+            """SELECT * FROM tasks
+               WHERE owner_id = ? AND anchor_meal = ?
+                 AND status NOT IN ('done','cancelled')
+               ORDER BY remind_at""",
+            (owner_id, meal),
+        ) as cursor:
+            return [_row_to_task(r) for r in await cursor.fetchall()]
+
+
+class MealRepo:
+    def __init__(self, conn: aiosqlite.Connection):
+        self.conn = conn
+
+    async def upsert(self, entry) -> None:
+        await self.conn.execute(
+            """INSERT INTO meal_entries (id, owner_id, meal, entry_date, eaten_at, source)
+               VALUES (?,?,?,?,?,?)
+               ON CONFLICT(owner_id, meal, entry_date) DO UPDATE SET
+                   eaten_at=excluded.eaten_at, source=excluded.source""",
+            (entry.id, entry.owner_id, entry.meal, entry.entry_date,
+             _fmt_dt(entry.eaten_at), entry.source),
+        )
+        await self.conn.commit()
+
+    async def get_for_date(self, owner_id: int, entry_date: str) -> dict:
+        """Return {meal: MealEntry} for a user on a local date."""
+        from bot.db.models import MealEntry
+        async with self.conn.execute(
+            "SELECT * FROM meal_entries WHERE owner_id = ? AND entry_date = ?",
+            (owner_id, entry_date),
+        ) as cursor:
+            rows = await cursor.fetchall()
+        return {
+            r["meal"]: MealEntry(
+                id=r["id"], owner_id=r["owner_id"], meal=r["meal"],
+                entry_date=r["entry_date"], eaten_at=_parse_dt(r["eaten_at"]),
+                source=r["source"],
+            )
+            for r in rows
+        }
+
+
+    async def set_default_time(self, owner_id: int, meal: str, time_hhmm: str) -> None:
+        await self.conn.execute(
+            """INSERT INTO meal_settings (owner_id, meal, time) VALUES (?,?,?)
+               ON CONFLICT(owner_id, meal) DO UPDATE SET time=excluded.time""",
+            (owner_id, meal, time_hhmm),
+        )
+        await self.conn.commit()
+
+    async def get_default_times(self, owner_id: int) -> dict:
+        """{meal: 'HH:MM'} user-specific usual meal times."""
+        async with self.conn.execute(
+            "SELECT meal, time FROM meal_settings WHERE owner_id = ?", (owner_id,)
+        ) as cursor:
+            return {r["meal"]: r["time"] for r in await cursor.fetchall()}
 
 
 class WatchedSourceRepo:
