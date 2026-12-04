@@ -235,7 +235,7 @@ def setup_meals_router(task_repo, config, scheduler=None, bot: Bot = None, user_
         await state.update_data(offset=int(raw))
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text=label, callback_data=f"meal:addrec:{key}")]
-            for key, (label, _) in _RECURRENCES.items()
+            for key, label in _RECURRENCES.items()
         ])
         await callback.message.edit_text(
             f"«{data['title']}» — {_fmt_offset(int(raw))}. Как повторять?",
@@ -257,7 +257,7 @@ def setup_meals_router(task_repo, config, scheduler=None, bot: Bot = None, user_
         data = await state.get_data()
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text=label, callback_data=f"meal:addrec:{key}")]
-            for key, (label, _) in _RECURRENCES.items()
+            for key, label in _RECURRENCES.items()
         ])
         await message.answer(
             f"«{data['title']}» — {_fmt_offset(offset)}. Как повторять?",
@@ -272,7 +272,7 @@ def setup_meals_router(task_repo, config, scheduler=None, bot: Bot = None, user_
             await callback.answer("Сессия истекла, начни заново из /meals", show_alert=True)
             return
         meal = data["meal"]
-        offset = data.get("offset", 15)
+        offset = data.get("offset", 0)
         rec_label = _RECURRENCES[key]
         user_id = callback.from_user.id
         tz = await _tz(user_id)

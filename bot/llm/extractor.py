@@ -271,12 +271,12 @@ async def extract_tasks(
                 anchor_meal = None
             raw_offset = item.get("anchor_offset_min")
             if raw_offset is None:
-                anchor_offset = 15
+                anchor_offset = 0
             else:
                 try:
                     anchor_offset = max(-240, min(720, int(raw_offset)))
                 except (TypeError, ValueError):
-                    anchor_offset = 15
+                    anchor_offset = 0
             if anchor_meal and not time_expr:
                 # Meal-anchored task without explicit time: fire at today's
                 # default anchor + offset; if that already passed — tomorrow.

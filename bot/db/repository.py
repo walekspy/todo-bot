@@ -43,7 +43,7 @@ def _row_to_task(row: aiosqlite.Row) -> Task:
         google_tasklist_id=row["google_tasklist_id"] if "google_tasklist_id" in keys else None,
         google_updated_at=_parse_dt(row["google_updated_at"]) if "google_updated_at" in keys else None,
         anchor_meal=row["anchor_meal"] if "anchor_meal" in keys else None,
-        anchor_offset_min=row["anchor_offset_min"] if "anchor_offset_min" in keys and row["anchor_offset_min"] is not None else 15,
+        anchor_offset_min=row["anchor_offset_min"] if "anchor_offset_min" in keys and row["anchor_offset_min"] is not None else 0,
     )
 
 

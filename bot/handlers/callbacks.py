@@ -70,7 +70,7 @@ def setup_callbacks_router(
             assignee_username=getattr(raw, "assignee_username", None),
             notify_chat_id=notify_chat_id,
             anchor_meal=getattr(raw, "anchor_meal", None),
-            anchor_offset_min=(15 if getattr(raw, "anchor_offset_min", None) is None else raw.anchor_offset_min),
+            anchor_offset_min=(0 if getattr(raw, "anchor_offset_min", None) is None else raw.anchor_offset_min),
         )
         if task.anchor_meal and task.remind_at:
             # Apply the user's own usual meal time (if configured) to the
