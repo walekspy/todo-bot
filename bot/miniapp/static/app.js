@@ -186,12 +186,21 @@ async function openTaskForm(taskId = null, anchorOnly = false) {
     editing = data.tasks.find(t => t.id === taskId) || null;
   }
   const t = editing;
+  const settings = await api('/settings');
   const anchored = anchorOnly || (t && t.anchor_meal);
+  const selectedDelivery = t
+    ? (t.notify_chat_id || settings.delivery_targets[0].id)
+    : settings.default_delivery_chat_id;
   document.getElementById('modal-root').innerHTML = `
   <div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal">
     <h2>${t ? 'Редактировать задачу' : anchorOnly ? 'Новый витамин' : 'Новая задача'}</h2>
     <div class="label">Название</div>
     <input class="textinput" id="f-title" value="${t ? esc(t.title) : ''}" placeholder="Например: Магний">
+    <div class="label">Доставка напоминаний</div>
+    <div class="chips" id="f-delivery">
+      ${settings.delivery_targets.map(x =>
+        `<div class="chip${x.id === selectedDelivery ? ' on' : ''}" data-delivery="${x.id}" onclick="pickDelivery(${x.id})">${esc(x.label)}</div>`).join('')}
+    </div>
     <div class="label">Привязка к еде</div>
     <div class="chips" id="f-meals">
       <div class="chip${!anchored ? ' on' : ''}" data-meal="" onclick="pickMeal('')">Нет, по времени</div>
@@ -233,6 +242,7 @@ function pickMeal(meal) {
 }
 function pickOffset(v) { _select('f-offsets', 'offset', v); }
 function pickRec(v) { _select('f-rec', 'rec', v); }
+function pickDelivery(v) { _select('f-delivery', 'delivery', v); }
 function _picked(containerId, attr) {
   const el = document.querySelector(`#${containerId} .chip.on`);
   return el ? el.dataset[attr] : '';
@@ -247,6 +257,7 @@ async function saveTask() {
     anchor_meal: meal || null,
     anchor_offset_min: parseInt(_picked('f-offsets', 'offset') || '15', 10),
     recurrence: _picked('f-rec', 'rec') || null,
+    delivery_chat_id: parseInt(_picked('f-delivery', 'delivery'), 10),
     remind_local: meal ? null : document.getElementById('f-time').value || null,
   };
   try {

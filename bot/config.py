@@ -27,6 +27,7 @@ class Config:
     miniapp_host: str = "127.0.0.1"
     miniapp_port: int = 8001
     miniapp_public_url: str = ""  # HTTPS URL for Telegram menu button; empty = no button
+    miniapp_telegram_url: str = ""  # direct t.me/bot/app link for groups (BotFather /newapp)
     miniapp_dev_user_id: Optional[int] = None  # local browser testing only, never set in prod
 
     def __post_init__(self) -> None:
@@ -65,5 +66,6 @@ def load_config() -> Config:
         miniapp_host=os.getenv("MINIAPP_HOST", "127.0.0.1"),
         miniapp_port=int(os.getenv("MINIAPP_PORT", "8001")),
         miniapp_public_url=os.getenv("MINIAPP_PUBLIC_URL", ""),
+        miniapp_telegram_url=os.getenv("MINIAPP_TELEGRAM_URL", ""),
         miniapp_dev_user_id=int(u) if (u := os.getenv("MINIAPP_DEV_USER_ID")) else None,
     )

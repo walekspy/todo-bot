@@ -155,6 +155,7 @@ async def main() -> None:
             BotCommand(command="add", description="Добавить задачу вручную"),
             BotCommand(command="tz", description="Мой часовой пояс"),
             BotCommand(command="meals", description="Якоря еды: завтрак/обед/ужин"),
+            BotCommand(command="app", description="Открыть миниапп (в т.ч. из группы)"),
             BotCommand(command="list", description="Список активных задач"),
             BotCommand(command="today", description="Задачи на сегодня"),
             BotCommand(command="done", description="Отметить задачу выполненной"),

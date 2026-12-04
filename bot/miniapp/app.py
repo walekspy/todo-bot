@@ -41,6 +41,7 @@ class TaskIn(BaseModel):
     recurrence: Optional[str] = None    # "daily" | "weekdays" | None
     anchor_meal: Optional[str] = None
     anchor_offset_min: int = 15
+    delivery_chat_id: Optional[int] = None  # private=user_id, group=notify_chat_id
 
 
 class TaskPatch(BaseModel):
@@ -49,6 +50,7 @@ class TaskPatch(BaseModel):
     recurrence: Optional[str] = None  # explicit null clears
     anchor_meal: Optional[str] = None
     anchor_offset_min: Optional[int] = None
+    delivery_chat_id: Optional[int] = None
     clear_anchor: bool = False
 
 
@@ -121,6 +123,38 @@ def create_app(config: Config, bot=None, scheduler=None) -> FastAPI:
             raise HTTPException(400, "remind_local must be YYYY-MM-DDTHH:MM")
         return naive.replace(tzinfo=tz)
 
+    async def _delivery_targets(conn, user_id: int) -> list[dict]:
+        """Private chat plus delivery groups configured for chats the user is in."""
+        targets = [{"id": user_id, "label": "Личка"}]
+        async with conn.execute(
+            """SELECT DISTINCT cs.notify_chat_id FROM chat_settings cs
+               JOIN chat_members cm ON cm.chat_id = cs.chat_id
+               WHERE cm.user_id=? AND cs.notify_chat_id IS NOT NULL""",
+            (user_id,),
+        ) as cur:
+            chat_ids = [r[0] for r in await cur.fetchall()]
+        for chat_id in chat_ids:
+            label = f"Группа {chat_id}"
+            if bot is not None:
+                try:
+                    chat = await bot.get_chat(chat_id)
+                    label = chat.title or label
+                except Exception:
+                    pass
+            targets.append({"id": chat_id, "label": label})
+        return targets
+
+    async def _resolve_delivery(conn, user_id: int, requested: Optional[int]) -> Optional[int]:
+        targets = await _delivery_targets(conn, user_id)
+        allowed = {t["id"] for t in targets}
+        # Default to the configured delivery group (Hugin), private otherwise.
+        target = requested if requested is not None else next(
+            (t["id"] for t in targets if t["id"] != user_id), user_id
+        )
+        if target not in allowed:
+            raise HTTPException(400, "delivery chat is not allowed")
+        return None if target == user_id else target
+
     # ── Tasks ────────────────────────────────────────────────────────────
 
     @app.get("/api/tasks")
@@ -167,6 +201,7 @@ def create_app(config: Config, bot=None, scheduler=None) -> FastAPI:
                 title=payload.title.strip(),
                 owner_id=user_id,
                 chat_id=user_id,
+                notify_chat_id=await _resolve_delivery(conn, user_id, payload.delivery_chat_id),
                 remind_at=local_dt.astimezone(timezone.utc),
                 due_at=local_dt.astimezone(timezone.utc),
                 recurrence=_recurrence_cron(payload.recurrence, local_dt),
@@ -183,6 +218,8 @@ def create_app(config: Config, bot=None, scheduler=None) -> FastAPI:
         async with get_connection(config.database_path) as conn:
             task = await _get_owned_task(conn, task_id, user_id)
             tz = await service.get_tz(conn, config, user_id)
+            if "delivery_chat_id" in payload.model_fields_set:
+                task.notify_chat_id = await _resolve_delivery(conn, user_id, payload.delivery_chat_id)
             if payload.title is not None:
                 task.title = payload.title.strip() or task.title
             if payload.clear_anchor:
@@ -308,8 +345,12 @@ def create_app(config: Config, bot=None, scheduler=None) -> FastAPI:
         async with get_connection(config.database_path) as conn:
             user = await UserRepo(conn).get(user_id)
             sources = [s for s in await WatchedSourceRepo(conn).list_all() if s.owner_id == user_id]
+            targets = await _delivery_targets(conn, user_id)
+            default_delivery = next((t["id"] for t in targets if t["id"] != user_id), user_id)
             return {
                 "timezone": (user.timezone if user else None) or config.timezone,
+                "delivery_targets": targets,
+                "default_delivery_chat_id": default_delivery,
                 "repeat_interval_min": 30,
                 "sources": [
                     {"id": s.id, "url": s.url, "type": s.source_type,

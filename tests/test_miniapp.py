@@ -177,6 +177,50 @@ async def test_reminder_job_survives_closed_injected_repo(tmp_path, monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_delivery_defaults_to_hugin_and_validates(tmp_path):
+    config = make_config(tmp_path)
+    async with get_connection(config.database_path) as conn:
+        await conn.execute("INSERT INTO chat_members(chat_id,user_id) VALUES(?,?)",
+                           (-1003900901220, 123))
+        await conn.execute("INSERT INTO chat_settings(chat_id,notify_chat_id) VALUES(?,?)",
+                           (-1003900901220, -1003905697895))
+        await conn.commit()
+    app = create_app(config)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        r = await c.get("/api/settings")
+        assert r.json()["default_delivery_chat_id"] == -1003905697895
+        assert r.json()["delivery_targets"][0]["label"] == "Личка"
+
+        # Omitted delivery -> configured group (Hugin)
+        r = await c.post("/api/tasks", json={
+            "title": "Витамины", "remind_local": "2027-01-10T07:00",
+        })
+        task = r.json()["task"]
+        assert task["notify_chat_id"] == -1003905697895
+
+        # Explicit private delivery -> notify_chat_id cleared
+        r = await c.post("/api/tasks", json={
+            "title": "Личное", "remind_local": "2027-01-10T08:00",
+            "delivery_chat_id": 123,
+        })
+        assert r.json()["task"]["notify_chat_id"] is None
+
+        # Existing task can be moved between delivery targets
+        r = await c.patch(f"/api/tasks/{task['id']}", json={"delivery_chat_id": 123})
+        assert r.json()["task"]["notify_chat_id"] is None
+        r = await c.patch(f"/api/tasks/{task['id']}", json={"delivery_chat_id": -1003905697895})
+        assert r.json()["task"]["notify_chat_id"] == -1003905697895
+
+        # Arbitrary chats are forbidden
+        r = await c.post("/api/tasks", json={
+            "title": "Чужой чат", "remind_local": "2027-01-10T08:00",
+            "delivery_chat_id": -999999,
+        })
+        assert r.status_code == 400
+
+
+@pytest.mark.asyncio
 async def test_meals_endpoint_and_validation(client):
     r = await client.get("/api/meals")
     meals = {m["meal"]: m for m in r.json()["meals"]}
