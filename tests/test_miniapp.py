@@ -150,6 +150,33 @@ async def test_ownership_isolation(client):
 
 
 @pytest.mark.asyncio
+async def test_reminder_job_survives_closed_injected_repo(tmp_path, monkeypatch):
+    """Regression: miniapp used to schedule jobs with a per-request repo whose
+    connection was closed before the job fired -> ValueError: no active connection."""
+    from datetime import datetime, timezone
+    from bot.db.models import Task
+    from bot.db.repository import TaskRepo
+    from bot.scheduler.jobs import task_reminder_job
+
+    config = make_config(tmp_path)
+    task = Task(title="Витамины", owner_id=123, chat_id=123,
+                remind_at=datetime.now(timezone.utc))
+    async with get_connection(config.database_path) as conn:
+        await TaskRepo(conn).save(task)
+        closed_repo = TaskRepo(conn)
+    # `closed_repo` now points at a closed connection, like the old miniapp jobs.
+
+    sent = []
+    async def fake_send(bot, task, config):
+        sent.append(task.id)
+    monkeypatch.setattr("bot.scheduler.jobs.send_task_reminder", fake_send)
+
+    await task_reminder_job(task.id, bot=None, task_repo=closed_repo,
+                            config=config, scheduler=None)
+    assert sent == [task.id]
+
+
+@pytest.mark.asyncio
 async def test_meals_endpoint_and_validation(client):
     r = await client.get("/api/meals")
     meals = {m["meal"]: m for m in r.json()["meals"]}
