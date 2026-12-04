@@ -86,6 +86,7 @@ class User:
     username: Optional[str] = None
     family_chat_id: Optional[int] = None
     timezone: Optional[str] = None
+    default_delivery_chat_id: Optional[int] = None
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 

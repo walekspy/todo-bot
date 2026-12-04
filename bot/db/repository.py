@@ -379,6 +379,9 @@ class UserRepo:
                 username=row["username"],
                 family_chat_id=row["family_chat_id"],
                 timezone=row["timezone"] if "timezone" in row.keys() else None,
+                default_delivery_chat_id=(
+                    row["default_delivery_chat_id"] if "default_delivery_chat_id" in row.keys() else None
+                ),
                 created_at=_parse_dt(row["created_at"]),
             )
 
@@ -386,6 +389,13 @@ class UserRepo:
         await self.conn.execute(
             "UPDATE users SET timezone = ? WHERE telegram_id = ?",
             (timezone, telegram_id),
+        )
+        await self.conn.commit()
+
+    async def set_default_delivery(self, telegram_id: int, chat_id: int) -> None:
+        await self.conn.execute(
+            "UPDATE users SET default_delivery_chat_id = ? WHERE telegram_id = ?",
+            (chat_id, telegram_id),
         )
         await self.conn.commit()
 

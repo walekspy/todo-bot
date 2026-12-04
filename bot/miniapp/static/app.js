@@ -162,6 +162,11 @@ async function renderSettings() {
         <div class="chips"><input class="timeinput" style="width:180px" id="tz-input" value="${esc(s.timezone)}">
         <button class="iconbtn" onclick="saveTz()">✓</button></div></div>
       <div class="row"><div>Авто-повтор напоминания<small>каждые ${s.repeat_interval_min} минут до действия (настраивается в боте)</small></div></div>
+      <div class="row"><div>Доставка напоминаний<small>куда приходят новые задачи по умолчанию</small></div>
+        <div class="chips" id="f-def-delivery">
+          ${s.delivery_targets.map(x =>
+            `<div class="chip${x.id === s.default_delivery_chat_id ? ' on' : ''}" data-defdelivery="${x.id}" onclick="pickDefDelivery(${x.id})">${esc(x.label)}</div>`).join('')}
+        </div></div>
     </div>
     <div class="card"><h3>Отслеживаемые документы</h3>
       ${s.sources.length ? s.sources.map(x =>
@@ -286,6 +291,13 @@ async function logMeal(meal) {
     const r = await api(`/meals/${meal}/log`, 'POST');
     toast(r.moved.length ? `Сдвинуто: ${r.moved.length}` : 'Отмечено, сдвигать нечего');
     render();
+  } catch (e) { fail(e); }
+}
+async function pickDefDelivery(chatId) {
+  try {
+    await api('/settings/delivery', 'POST', { delivery_chat_id: chatId });
+    _select('f-def-delivery', 'defdelivery', chatId);
+    toast('Доставка по умолчанию обновлена');
   } catch (e) { fail(e); }
 }
 async function saveTz() {
