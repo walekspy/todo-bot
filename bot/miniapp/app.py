@@ -97,6 +97,13 @@ def _task_dict(task: Task, tz) -> dict:
 def create_app(config: Config, bot=None, scheduler=None) -> FastAPI:
     app = FastAPI(title="todo-bot miniapp", docs_url=None, redoc_url=None)
 
+    @app.middleware("http")
+    async def no_store_frontend(request, call_next):
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     async def current_user(request: Request) -> int:
         init_data = request.headers.get("x-telegram-init-data", "")
         if init_data:
