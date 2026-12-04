@@ -144,6 +144,7 @@ async def create_tables(conn: aiosqlite.Connection) -> None:
             pass  # Column already exists
     for col, definition in [
         ("timezone", "TEXT"),
+        ("default_delivery_chat_id", "INTEGER"),
     ]:
         try:
             await conn.execute(f"ALTER TABLE users ADD COLUMN {col} {definition}")

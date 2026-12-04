@@ -66,6 +66,10 @@ class TzIn(BaseModel):
     timezone: str
 
 
+class DeliveryIn(BaseModel):
+    delivery_chat_id: int  # private=user_id, group=notify_chat_id
+
+
 def _recurrence_cron(kind: Optional[str], local_dt: datetime) -> Optional[str]:
     if kind is None:
         return None
@@ -154,10 +158,15 @@ def create_app(config: Config, bot=None, scheduler=None) -> FastAPI:
     async def _resolve_delivery(conn, user_id: int, requested: Optional[int]) -> Optional[int]:
         targets = await _delivery_targets(conn, user_id)
         allowed = {t["id"] for t in targets}
-        # Default to the configured delivery group (Hugin), private otherwise.
-        target = requested if requested is not None else next(
-            (t["id"] for t in targets if t["id"] != user_id), user_id
-        )
+        if requested is not None:
+            target = requested
+        else:
+            # Explicit user choice from Settings; fall back to the first group.
+            user = await UserRepo(conn).get(user_id)
+            stored = user.default_delivery_chat_id if user else None
+            target = stored if stored in allowed else next(
+                (t["id"] for t in targets if t["id"] != user_id), user_id
+            )
         if target not in allowed:
             raise HTTPException(400, "delivery chat is not allowed")
         return None if target == user_id else target
@@ -353,7 +362,13 @@ def create_app(config: Config, bot=None, scheduler=None) -> FastAPI:
             user = await UserRepo(conn).get(user_id)
             sources = [s for s in await WatchedSourceRepo(conn).list_all() if s.owner_id == user_id]
             targets = await _delivery_targets(conn, user_id)
-            default_delivery = next((t["id"] for t in targets if t["id"] != user_id), user_id)
+            # User's own choice (Settings tab) wins; fall back to the first group.
+            allowed = {t["id"] for t in targets}
+            default_delivery = (
+                user.default_delivery_chat_id
+                if user and user.default_delivery_chat_id in allowed
+                else next((t["id"] for t in targets if t["id"] != user_id), user_id)
+            )
             return {
                 "timezone": (user.timezone if user else None) or config.timezone,
                 "delivery_targets": targets,
@@ -367,6 +382,19 @@ def create_app(config: Config, bot=None, scheduler=None) -> FastAPI:
                 "stt": "faster-whisper / vosk · локально",
                 "backup": "ежедневно, /opt/backups",
             }
+
+    @app.post("/api/settings/delivery")
+    async def set_default_delivery(payload: DeliveryIn, user_id: int = User):
+        async with get_connection(config.database_path) as conn:
+            targets = await _delivery_targets(conn, user_id)
+            if payload.delivery_chat_id not in {t["id"] for t in targets}:
+                raise HTTPException(400, "delivery chat is not allowed")
+            user_repo = UserRepo(conn)
+            if await user_repo.get(user_id) is None:
+                from bot.db.models import User
+                await user_repo.upsert(User(telegram_id=user_id))
+            await user_repo.set_default_delivery(user_id, payload.delivery_chat_id)
+            return {"ok": True}
 
     @app.post("/api/settings/timezone")
     async def set_timezone(payload: TzIn, user_id: int = User):

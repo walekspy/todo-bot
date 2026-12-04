@@ -177,6 +177,46 @@ async def test_reminder_job_survives_closed_injected_repo(tmp_path, monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_default_delivery_setting_persists_and_validates(tmp_path):
+    config = make_config(tmp_path)
+    async with get_connection(config.database_path) as conn:
+        await conn.execute("INSERT INTO chat_members(chat_id,user_id) VALUES(?,?)",
+                           (-1003900901220, 123))
+        await conn.execute("INSERT INTO chat_settings(chat_id,notify_chat_id) VALUES(?,?)",
+                           (-1003900901220, -1003905697895))
+        await conn.commit()
+    app = create_app(config)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        # Without an explicit setting the default is the delivery group.
+        r = await c.get("/api/settings")
+        assert r.json()["default_delivery_chat_id"] == -1003905697895
+
+        # User picks private delivery in Settings.
+        r = await c.post("/api/settings/delivery", json={"delivery_chat_id": 123})
+        assert r.status_code == 200
+        r = await c.get("/api/settings")
+        assert r.json()["default_delivery_chat_id"] == 123
+
+        # New task without explicit delivery now goes to private.
+        r = await c.post("/api/tasks", json={
+            "title": "Личное", "remind_local": "2027-01-10T07:00",
+        })
+        assert r.json()["task"]["notify_chat_id"] is None
+
+        # Chats outside delivery_targets are rejected.
+        r = await c.post("/api/settings/delivery", json={"delivery_chat_id": -42})
+        assert r.status_code == 400
+
+        # Stale stored value (user left the chat) falls back to computed default.
+        async with get_connection(config.database_path) as conn:
+            await conn.execute("DELETE FROM chat_settings")
+            await conn.commit()
+        r = await c.get("/api/settings")
+        assert r.json()["default_delivery_chat_id"] == 123
+
+
+@pytest.mark.asyncio
 async def test_delivery_defaults_to_hugin_and_validates(tmp_path):
     config = make_config(tmp_path)
     async with get_connection(config.database_path) as conn:
