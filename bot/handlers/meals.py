@@ -34,9 +34,9 @@ class MealAddSG(StatesGroup):
 
 _OFFSET_CHOICES = (("Во время", 0), ("+15 мин", 15), ("+30 мин", 30), ("За 30 мин до", -30))
 _RECURRENCES = {
-    "daily": ("Каждый день", "FREQ=DAILY"),
-    "weekdays": ("По будням", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"),
-    "once": ("Один раз", None),
+    "daily": "Каждый день",
+    "weekdays": "По будням",
+    "once": "Один раз",
 }
 
 
@@ -235,7 +235,7 @@ def setup_meals_router(task_repo, config, scheduler=None, bot: Bot = None, user_
         await state.update_data(offset=int(raw))
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text=label, callback_data=f"meal:addrec:{key}")]
-            for key, (label, _) in _RECURRENCES.items()
+            for key, label in _RECURRENCES.items()
         ])
         await callback.message.edit_text(
             f"«{data['title']}» — {_fmt_offset(int(raw))}. Как повторять?",
@@ -257,7 +257,7 @@ def setup_meals_router(task_repo, config, scheduler=None, bot: Bot = None, user_
         data = await state.get_data()
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text=label, callback_data=f"meal:addrec:{key}")]
-            for key, (label, _) in _RECURRENCES.items()
+            for key, label in _RECURRENCES.items()
         ])
         await message.answer(
             f"«{data['title']}» — {_fmt_offset(offset)}. Как повторять?",
@@ -272,8 +272,8 @@ def setup_meals_router(task_repo, config, scheduler=None, bot: Bot = None, user_
             await callback.answer("Сессия истекла, начни заново из /meals", show_alert=True)
             return
         meal = data["meal"]
-        offset = data.get("offset", 15)
-        rec_label, rrule = _RECURRENCES[key]
+        offset = data.get("offset", 0)
+        rec_label = _RECURRENCES[key]
         user_id = callback.from_user.id
         tz = await _tz(user_id)
         overrides = await meal_repo.get_default_times(user_id)
@@ -281,6 +281,11 @@ def setup_meals_router(task_repo, config, scheduler=None, bot: Bot = None, user_
         local_dt = default_anchor_dt(meal, today, tz, offset, overrides)
         if local_dt <= datetime.now(tz):
             local_dt += timedelta(days=1)
+        rrule = None  # cron expression in the user's local time (engine: croniter)
+        if key == "daily":
+            rrule = f"{local_dt.minute} {local_dt.hour} * * *"
+        elif key == "weekdays":
+            rrule = f"{local_dt.minute} {local_dt.hour} * * 1-5"
         from bot.db.models import Task
         task = Task(
             title=data["title"],

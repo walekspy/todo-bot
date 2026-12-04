@@ -21,7 +21,18 @@ async def task_reminder_job(
     config: Config,
     scheduler: "AsyncIOScheduler" = None,
 ) -> None:
-    task = await task_repo.get(task_id)
+    try:
+        task = await task_repo.get(task_id)
+    except ValueError as e:
+        # Miniapp schedules jobs with a per-request repo whose connection is
+        # closed before the job fires. Reopen a short-lived connection and retry.
+        if "no active connection" not in str(e):
+            raise
+        logger.warning("task_reminder_job: injected DB connection closed; reopening")
+        from bot.db.database import get_connection
+        async with get_connection(config.database_path) as conn:
+            await task_reminder_job(task_id, bot, TaskRepo(conn), config, scheduler)
+        return
     if task is None:
         logger.warning("task_reminder_job: task %s not found", task_id)
         return

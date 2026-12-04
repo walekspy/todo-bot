@@ -45,7 +45,7 @@ class Task:
     google_updated_at: Optional[datetime] = None
     # Meal anchoring: remind relative to breakfast/lunch/dinner instead of fixed time
     anchor_meal: Optional[str] = None  # "breakfast" | "lunch" | "dinner" | None
-    anchor_offset_min: int = 15
+    anchor_offset_min: int = 0
 
 
 @dataclass

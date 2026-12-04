@@ -70,7 +70,7 @@ def setup_callbacks_router(
             assignee_username=getattr(raw, "assignee_username", None),
             notify_chat_id=notify_chat_id,
             anchor_meal=getattr(raw, "anchor_meal", None),
-            anchor_offset_min=(15 if getattr(raw, "anchor_offset_min", None) is None else raw.anchor_offset_min),
+            anchor_offset_min=(0 if getattr(raw, "anchor_offset_min", None) is None else raw.anchor_offset_min),
         )
         if task.anchor_meal and task.remind_at:
             # Apply the user's own usual meal time (if configured) to the
@@ -162,6 +162,8 @@ def setup_callbacks_router(
             return
         if not await _check_assignee(callback, task):
             return
+        from bot.db.repository import EventRepo
+        await EventRepo(task_repo.conn).log(task, "done")
 
         # ── Recurring task: reschedule instead of closing ──
         if task.recurrence:
@@ -219,6 +221,8 @@ def setup_callbacks_router(
                 # Fall through to normal DONE — don't lose the task
         # ── Non-recurring: mark done ──
         await task_repo.update_status(task_id, TaskStatus.DONE)
+        from bot.db.repository import EventRepo
+        await EventRepo(task_repo.conn).log(task, "done")
         name = callback.from_user.username or callback.from_user.first_name
         text = f"✅ Выполнено: <b>{task.title}</b>"
         if callback.message.chat.type != "private":
@@ -236,6 +240,8 @@ def setup_callbacks_router(
         if not await _check_assignee(callback, task):
             return
         await task_repo.update_status(task_id, TaskStatus.CANCELLED)
+        from bot.db.repository import EventRepo
+        await EventRepo(task_repo.conn).log(task, "cancel")
         name = callback.from_user.username or callback.from_user.first_name
         extra = ""
         if task.recurrence:
@@ -341,6 +347,9 @@ def setup_callbacks_router(
             },
         )
         task = await task_repo.get(task_id)
+        if task is not None:
+            from bot.db.repository import EventRepo
+            await EventRepo(task_repo.conn).log(task, "snooze")
         local_dt = until.astimezone(tz)
         local_str = f"{local_dt.strftime('%d.%m')} в {local_dt.strftime('%H:%M')}"
         text = warning if warning else f"⏱ <b>{task.title}</b>\nНапомню {local_str}"
@@ -404,6 +413,8 @@ def setup_callbacks_router(
             await callback.answer("Задача не найдена.")
             return
         await task_repo.update_status(task_id, TaskStatus.DONE)
+        from bot.db.repository import EventRepo
+        await EventRepo(task_repo.conn).log(task, "done")
         name = callback.from_user.username or callback.from_user.first_name
         text = f"✅ Выполнено: <b>{task.title}</b>"
         if callback.message.chat.type != "private":
