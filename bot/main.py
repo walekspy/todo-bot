@@ -155,6 +155,7 @@ async def main() -> None:
             BotCommand(command="add", description="Добавить задачу вручную"),
             BotCommand(command="tz", description="Мой часовой пояс"),
             BotCommand(command="meals", description="Якоря еды: завтрак/обед/ужин"),
+            BotCommand(command="app", description="Открыть миниапп (в т.ч. из группы)"),
             BotCommand(command="list", description="Список активных задач"),
             BotCommand(command="today", description="Задачи на сегодня"),
             BotCommand(command="done", description="Отметить задачу выполненной"),
@@ -169,11 +170,32 @@ async def main() -> None:
             BotCommand(command="notify_status", description="Куда уходят напоминания"),
         ])
 
+        # Mini App (optional): same process, local FastAPI + static frontend
+        miniapp_server = None
+        if config.miniapp_enabled:
+            import uvicorn
+            from bot.miniapp.app import create_app
+            asgi_app = create_app(config, bot=bot, scheduler=scheduler)
+            miniapp_server = uvicorn.Server(uvicorn.Config(
+                asgi_app, host=config.miniapp_host, port=config.miniapp_port,
+                log_level="warning",
+            ))
+            asyncio.create_task(miniapp_server.serve())
+            logger.info("Miniapp listening on %s:%d", config.miniapp_host, config.miniapp_port)
+            if config.miniapp_public_url:
+                from aiogram.types import MenuButtonWebApp, WebAppInfo
+                await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(
+                    text="📊 Открыть",
+                    web_app=WebAppInfo(url=config.miniapp_public_url),
+                ))
+
         logger.info("Bot started. %d pending reminders scheduled.", len(pending_tasks_list))
 
         try:
             await dp.start_polling(bot)
         finally:
+            if miniapp_server is not None:
+                miniapp_server.should_exit = True
             scheduler.shutdown(wait=False)
             logger.info("Bot stopped.")
 

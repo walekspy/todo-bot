@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 from aiogram import Router, Bot
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.types import Message
+from aiogram.types import Message, InlineKeyboardButton, InlineKeyboardMarkup
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from bot.config import Config
 from bot.db.models import Task, Priority, WatchedSource, User
@@ -46,6 +46,24 @@ def setup_commands_router(
             "Команды: /list /today /watch /sources /family\n\n"
             "🕒 /tz — часовой пояс (важно, если ты не во Владивостоке)"
         )
+
+    @router.message(Command("app"))
+    async def cmd_app(message: Message) -> None:
+        """Group-safe Mini App entry: URL buttons allow direct t.me app links."""
+        if config.miniapp_telegram_url:
+            await message.answer(
+                "📊 Настройка задач и витаминов — каждый увидит свои данные:",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                    InlineKeyboardButton(text="📊 Открыть миниапп", url=config.miniapp_telegram_url)
+                ]]),
+            )
+        elif config.miniapp_public_url:
+            await message.answer(
+                "📊 Миниапп пока открывается из личного чата со мной — кнопка «Открыть» у поля ввода.\n"
+                "Для кнопки в группе нужно зарегистрировать приложение через @BotFather (/newapp)."
+            )
+        else:
+            await message.answer("Миниапп ещё не настроен.")
 
     @router.message(Command("tz"))
     async def cmd_tz(message: Message) -> None:
