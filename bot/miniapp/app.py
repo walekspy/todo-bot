@@ -88,6 +88,9 @@ def _task_dict(task: Task, tz) -> dict:
         "status": task.status.value,
         "remind_local": local.strftime("%Y-%m-%dT%H:%M"),
         "remind_human": local.strftime("%d.%m %H:%M"),
+        "snooze_human": (
+            task.snoozed_until.astimezone(tz).strftime("%d.%m %H:%M") if task.snoozed_until else None
+        ),
         "date": local.date().isoformat(),
         "recurrence": task.recurrence,
         "anchor_meal": task.anchor_meal,
@@ -247,6 +250,12 @@ def create_app(config: Config, bot=None, scheduler=None) -> FastAPI:
             if payload.anchor_offset_min is not None:
                 task.anchor_offset_min = max(-240, min(720, payload.anchor_offset_min))
             now = datetime.now(tz)
+            time_changed = (
+                payload.remind_local is not None
+                or payload.clear_anchor
+                or payload.anchor_meal is not None
+                or payload.anchor_offset_min is not None
+            )
             if task.anchor_meal:
                 overrides = await MealRepo(conn).get_default_times(user_id)
                 local_dt = default_anchor_dt(task.anchor_meal, now.date(), tz, task.anchor_offset_min, overrides)
@@ -257,6 +266,10 @@ def create_app(config: Config, bot=None, scheduler=None) -> FastAPI:
             else:
                 local_dt = task.remind_at.astimezone(tz)
             task.remind_at = local_dt.astimezone(timezone.utc)
+            if time_changed:
+                # An explicit time change must not stay hostage to an old
+                # snooze: the snoozed_until gate silently defers the reminder.
+                task.snoozed_until = None
             if "recurrence" in payload.model_fields_set:
                 task.recurrence = _recurrence_cron(payload.recurrence, local_dt)
             repo = TaskRepo(conn)
