@@ -261,6 +261,31 @@ async def test_delivery_defaults_to_hugin_and_validates(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_edit_clears_snooze_and_preserves_on_other_fields(client):
+    # Create a task and snooze it.
+    r = await client.post("/api/tasks", json={
+        "title": "Эдвент", "remind_local": "2027-01-10T17:00",
+    })
+    task = r.json()["task"]
+    r = await client.post(f"/api/tasks/{task['id']}/snooze", json={"minutes": 30})
+    assert r.status_code == 200
+    r = await client.get("/api/tasks?filter=all")
+    task = next(t for t in r.json()["tasks"] if t["id"] == task["id"])
+    assert task["snoozed_until"] is not None
+
+    # Changing only the title keeps the snooze.
+    r = await client.patch(f"/api/tasks/{task['id']}", json={"title": "Эдвент 2"})
+    assert r.json()["task"]["snoozed_until"] is not None
+
+    # Changing the time explicitly clears the snooze — the reminder must
+    # follow the new time, not the old snooze.
+    r = await client.patch(f"/api/tasks/{task['id']}", json={"remind_local": "2027-01-10T20:00"})
+    body = r.json()["task"]
+    assert body["snoozed_until"] is None
+    assert body["remind_local"] == "2027-01-10T20:00"
+
+
+@pytest.mark.asyncio
 async def test_meals_endpoint_and_validation(client):
     r = await client.get("/api/meals")
     meals = {m["meal"]: m for m in r.json()["meals"]}

@@ -59,12 +59,15 @@ function taskRow(t, actions = true) {
   if (t.anchor_meal) badges.push(`<span class="badge meal">${MEAL_NAMES[t.anchor_meal]}</span>`);
   if (t.recurrence) badges.push('<span class="badge">повтор</span>');
   if (t.source === 'google_doc') badges.push('<span class="badge doc">Google Doc</span>');
+  const timeTxt = t.snoozed_until
+    ? `<small>⏳ отложено до ${esc(t.snooze_human)} (было ${esc(t.remind_human)})</small>`
+    : `<small>${esc(t.remind_human)}</small>`;
   const btns = actions ? `<div class="chips">
     <button class="iconbtn" onclick="act('${t.id}','done')">✓</button>
     <button class="iconbtn" onclick="act('${t.id}','snooze')">+30м</button>
     <button class="iconbtn" onclick="openTaskForm('${esc(t.id)}')">✎</button>
   </div>` : '';
-  return `<div class="row"><div>${esc(t.title)}${badges.join('')}<small>${esc(t.remind_human)}</small></div>${btns}</div>`;
+  return `<div class="row"><div>${esc(t.title)}${badges.join('')}${timeTxt}</div>${btns}</div>`;
 }
 
 async function act(id, action) {
