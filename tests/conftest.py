@@ -21,7 +21,6 @@ def config():
         snooze_morning_hour=9,
         night_start_hour=23,
         night_end_hour=7,
-        escalation_snooze_count=3,
         daily_summary_hour=22,
         timezone="UTC",
         google_tasks_token_path=None,

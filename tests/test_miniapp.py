@@ -21,7 +21,7 @@ def make_config(tmp_path) -> Config:
         gdrive_service_account_json=Path("unused"),
         gdrive_backup_folder_id=None, backup_chat_id=None,
         snooze_morning_hour=9, night_start_hour=23, night_end_hour=7,
-        escalation_snooze_count=3, daily_summary_hour=22,
+        daily_summary_hour=22,
         timezone="UTC", google_tasks_token_path=None,
         miniapp_enabled=True, miniapp_dev_user_id=123,
     )

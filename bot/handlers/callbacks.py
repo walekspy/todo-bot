@@ -7,10 +7,9 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from bot.config import Config
-from bot.db.models import Task, TaskStatus, Priority
+from bot.db.models import Task, TaskStatus
 from bot.db.repository import TaskRepo, ChatMemberRepo, ChatSettingsRepo
 from bot.keyboards.snooze import snooze_keyboard
-from bot.keyboards.reminder import reminder_keyboard
 from bot.handlers.snooze_fsm import CustomSnoozeStates, WatchStates
 from bot.tz_utils import get_user_tz_name
 
@@ -354,39 +353,6 @@ def setup_callbacks_router(
         local_str = f"{local_dt.strftime('%d.%m')} в {local_dt.strftime('%H:%M')}"
         text = warning if warning else f"⏱ <b>{task.title}</b>\nНапомню {local_str}"
         await callback.message.edit_text(text, parse_mode="HTML")
-        await callback.answer()
-
-    # ── Escalation callbacks ────────────────────────────────────────────
-
-    @router.callback_query(F.data.startswith("escalate:priority:"))
-    async def on_escalate_priority(callback: CallbackQuery) -> None:
-        task_id = callback.data.split(":", 2)[2]
-        await task_repo.update_priority(task_id, Priority.HIGH)
-        task = await task_repo.get(task_id)
-        await callback.message.edit_text(
-            f"🔴 Приоритет повышен: <b>{task.title}</b>",
-            parse_mode="HTML",
-            reply_markup=reminder_keyboard(task_id),
-        )
-        await callback.answer()
-
-    @router.callback_query(F.data.startswith("escalate:reassign:"))
-    async def on_escalate_reassign(callback: CallbackQuery) -> None:
-        # TODO: Implement reassignment UI flow — requires listing family member user IDs
-        # and presenting a selection keyboard. For now, prompt the user manually.
-        await callback.message.reply(
-            "Чтобы переназначить задачу, укажи участника командой:\n"
-            "<code>/assign {task_id} @username</code>",
-            parse_mode="HTML",
-        )
-        await callback.answer()
-
-    @router.callback_query(F.data.startswith("escalate:ignore:"))
-    async def on_escalate_ignore(callback: CallbackQuery) -> None:
-        task_id = callback.data.split(":", 2)[2]
-        await callback.message.edit_reply_markup(
-            reply_markup=reminder_keyboard(task_id)
-        )
         await callback.answer()
 
     # ── List snooze (from /list "Перенести" button) ────────────────────────
