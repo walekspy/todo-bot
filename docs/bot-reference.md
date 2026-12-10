@@ -231,22 +231,6 @@ LLM извлекает:
 
 ---
 
-## Клавиатура эскалации
-
-Появляется когда задача откладывалась `ESCALATION_SNOOZE_COUNT` раз подряд (по умолчанию 3):
-
-```
-[ ⬆️ Повысить приоритет ]  [ 👤 Переназначить ]  [ Оставить как есть ]
-```
-
-| Кнопка | callback | Действие |
-|--------|----------|----------|
-| ⬆️ Повысить приоритет | `escalate:priority:{id}` | Priority → `high`, снова показывает reminder_keyboard |
-| 👤 Переназначить | `escalate:reassign:{id}` | Подсказка по ручному переназначению _(UI не реализован)_ |
-| Оставить как есть | `escalate:ignore:{id}` | Закрывает эскалацию, возвращает reminder_keyboard |
-
----
-
 ## Обнаружение выполнения по тексту
 
 Бот ищет ключевые слова в сообщениях:
@@ -354,7 +338,6 @@ ChatMember          # участники групп (запоминаются а
 | `TIMEZONE` | Локальный часовой пояс | `Asia/Vladivostok` |
 | `SNOOZE_EVENING_HOUR` | Час для "Вечером" | `19` |
 | `SNOOZE_MORNING_HOUR` | Час для "Утром" | `9` |
-| `ESCALATION_SNOOZE_COUNT` | Кол-во откладываний до эскалации | `3` |
 | `GDRIVE_SERVICE_ACCOUNT_JSON` | Путь к service account JSON | `credentials/service_account.json` |
 | `GDRIVE_BACKUP_FOLDER_ID` | ID папки Google Drive для бэкапа (не используется) | `1XNA5...` |
 | `BACKUP_CHAT_ID` | Telegram chat ID куда слать бэкапы (пусто = чат откуда вызван /backup) | `-1001234567890` |
